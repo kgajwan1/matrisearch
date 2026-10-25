@@ -36,6 +36,8 @@ import { domainOf, isSharedDomain, threadVipEntry, vipEntryFor } from '@x/shared
 import { EmailRail, type EmailRailSelection } from '@/components/email-rail'
 import { OutboxContext, OutboxList, OutboxMessageCard, useOnline, useOutbox, type OutboxActions } from '@/components/email-outbox'
 import { outboxForThread, sentSince, type OutboxItemInfo } from '@/lib/email-outbox'
+import { AskMailButton } from '@/components/mail-assistant'
+import '@/styles/email.css'
 import { EmailThreadContextMenu } from '@/components/email-thread-context-menu'
 import { useTheme } from '@/contexts/theme-context'
 import { SettingsDialog } from '@/components/settings-dialog'
@@ -5331,6 +5333,7 @@ export function EmailView({ initialThreadId, threadIdVersion, initialSearchQuery
           {/* Inbox vs Drafts moved to the filter rail — the topbar keeps only
               the icon actions. */}
           <div className="gmail-topbar-actions">
+            <AskMailButton threadId={selectedThreadId} searchQuery={query} onConnect={() => setSettingsOpen(true)} />
             <IconButton
               size="lg"
               onClick={() => setInstructionsOpen(true)}

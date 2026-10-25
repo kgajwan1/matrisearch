@@ -13,13 +13,19 @@ interface ChatEmptyStateProps {
    * 'code': the chat is a coding session. One line, no starter cards — the
    * email/agent/research suggestions don't apply, and the work is the code.
    */
-  variant?: 'default' | 'code'
+  variant?: 'default' | 'code' | 'mail'
 }
 
 const SUGGESTED_ACTIONS: { icon: typeof Mail; title: string; sub: string; prompt: string }[] = [
   { icon: Mail, title: 'Draft a reply', sub: 'to an email', prompt: "Let's draft a reply to [name]'s email" },
   { icon: Zap, title: 'Set up a background agent', sub: 'that automates tasks', prompt: 'Set up a background agent that automates [task]' },
   { icon: BookOpen, title: 'Research a topic', sub: 'create a local wiki for me', prompt: 'Research [topic] and create a local wiki for me' },
+]
+
+const MAIL_ACTIONS: typeof SUGGESTED_ACTIONS = [
+  { icon: Mail, title: 'Search Gmail', sub: 'find a message', prompt: 'Help me find an email in Gmail.' },
+  { icon: Mail, title: 'Summarize an email', sub: 'the open thread', prompt: 'Summarize the email thread currently open in the mail view.' },
+  { icon: Mail, title: 'Draft a reply', sub: 'review before sending', prompt: 'Help me draft a reply to the open email. Do not send it yet.' },
 ]
 
 const CODE_LINE = 'What should we build together?'
@@ -66,16 +72,16 @@ export function ChatEmptyState({
     <div className={cn('mx-auto flex w-full flex-col gap-5 py-6', wide ? 'max-w-4xl px-4' : 'max-w-md px-2')}>
       <div>
         <div className={cn('font-semibold tracking-tight', wide ? 'text-3xl' : 'text-xl')}>
-          What are we working on?
+          {variant === 'mail' ? 'How can I help with your mail?' : 'What are we working on?'}
         </div>
         <div className={cn('mt-1 text-muted-foreground', wide ? 'text-base' : 'text-sm')}>
-          Ask anything, or start with a suggestion.
+          {variant === 'mail' ? 'Search, read, or draft. Sending always needs your approval.' : 'Ask anything, or start with a suggestion.'}
         </div>
       </div>
 
       {/* The kit's card list (2026-12-10, "pages look the same"). */}
       <List aria-label="Suggestions">
-        {SUGGESTED_ACTIONS.map((action) => (
+        {(variant === 'mail' ? MAIL_ACTIONS : SUGGESTED_ACTIONS).map((action) => (
           <ListRow key={action.title} size={wide ? 'lg' : 'md'} className="gap-1.5">
           <ListRowTarget onClick={() => onPickPrompt(action.prompt)} className="flex min-w-0 flex-1 items-center gap-1.5">
             <action.icon className={cn('mr-2 shrink-0 text-ink-secondary', wide ? 'size-4' : 'size-3.5')} strokeWidth={1.75} />
@@ -91,7 +97,7 @@ export function ChatEmptyState({
         ))}
       </List>
 
-      <ToolConnectionsCard compact={!wide} />
+      {variant !== 'mail' && <ToolConnectionsCard compact={!wide} />}
     </div>
   )
 }

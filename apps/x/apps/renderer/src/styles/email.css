@@ -1,0 +1,22 @@
+@layer theme, base, vendor, components, utilities, overrides;
+
+@layer components {
+  .gmail-ask-mail-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .gmail-ask-mail-button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+  }
+}
