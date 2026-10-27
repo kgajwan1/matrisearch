@@ -1581,6 +1581,7 @@ export async function getAccountName(): Promise<string | null> {
 export async function getConnectionStatus(): Promise<EmailConnectionStatus> {
     const status = await GoogleClientFactory.getCredentialStatus(REQUIRED_SCOPE);
     let email: string | null = null;
+    let error: string | undefined;
     if (status.connected) {
         try {
             const auth = await GoogleClientFactory.getClient();
@@ -1588,8 +1589,8 @@ export async function getConnectionStatus(): Promise<EmailConnectionStatus> {
                 const profile = await GoogleClientFactory.gmailClient(auth).users.getProfile({ userId: 'me' });
                 email = profile.data.emailAddress?.trim().toLowerCase() || null;
             }
-        } catch {
-            email = null;
+        } catch (failure) {
+            error = failure instanceof Error ? failure.message.slice(0, 2000) : 'Gmail account verification is temporarily unavailable.';
         }
     }
     return {
@@ -1597,6 +1598,7 @@ export async function getConnectionStatus(): Promise<EmailConnectionStatus> {
         hasRequiredScope: status.hasRequiredScopes,
         missingScopes: status.missingScopes,
         email,
+        ...(error ? { error } : {}),
     };
 }
 

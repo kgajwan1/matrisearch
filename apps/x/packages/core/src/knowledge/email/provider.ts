@@ -76,6 +76,7 @@ export interface EmailConnectionStatus {
     hasRequiredScope: boolean;
     missingScopes: string[];
     email: string | null;
+    error?: string;
 }
 
 export interface Contact {

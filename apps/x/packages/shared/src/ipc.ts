@@ -752,6 +752,7 @@ export const ipcSchemas = {
       hasRequiredScope: z.boolean(),
       missingScopes: z.array(z.string()),
       email: z.string().nullable(),
+      error: z.string().optional(),
     }),
   },
   'gmail:getAccountEmail': {
