@@ -1,5 +1,6 @@
 import { SlackSuggestion, ReviewSlackSuggestion, SlackPeoplePreview, SlackProfileLink, LinkSlackProfileInput, StartSlackImportInput, SlackImportJob, SlackImportPreview, SlackPreviewInput, Availability } from '@rowboat/spaces-protocol';
 import { z } from 'zod';
+import { FinGageKnowledgeListQuerySchema, FinGageKnowledgeNoteSchema } from './rowboat-host.js';
 import { UseCase } from './analytics.js';
 import { DeckOutline, DeckOutlineSlide, EditSlideRequest, GenerateDeckOutlineRequest, GenerateSlideRequest } from './deck.js';
 import { RelPath, Encoding, Stat, DirEntry, ReaddirOptions, ReadFileResult, WorkspaceChangeEvent, WriteFileOptions, WriteFileResult, RemoveOptions } from './workspace.js';
@@ -416,7 +417,28 @@ export const ipcSchemas = {
     req: z.object({
       sessionId: z.string().min(1),
       businessId: z.string().min(1),
+      accountEmail: z.email().nullable().default(null),
+    }).strict(),
+    res: z.object({ success: z.literal(true) }),
+  },
+  'fingage:knowledgeList': {
+    req: FinGageKnowledgeListQuerySchema,
+    res: z.object({
+      notes: z.array(z.object({ sourceRef: z.string(), title: z.string(), shared: z.boolean() })).max(20),
+      totalMatches: z.number().int().nonnegative(),
+      nextOffset: z.number().int().nonnegative().nullable(),
     }),
+  },
+  'fingage:knowledgePreview': {
+    req: z.object({ sessionId: z.string().min(1), sourceRef: z.string().min(1).max(500) }).strict(),
+    res: FinGageKnowledgeNoteSchema.extend({ previewId: z.string().min(1) }),
+  },
+  'fingage:knowledgeShare': {
+    req: z.object({ sessionId: z.string().min(1), previewId: z.string().min(1).max(100) }).strict(),
+    res: z.object({ success: z.literal(true) }),
+  },
+  'fingage:knowledgeRevoke': {
+    req: z.object({ sessionId: z.string().min(1), sourceRef: z.string().min(1).max(500) }).strict(),
     res: z.object({ success: z.literal(true) }),
   },
   'fingage:voiceTranscribe': {
