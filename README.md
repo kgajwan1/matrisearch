@@ -161,6 +161,35 @@ The desktop app is a personal AI assistant that runs on your machine and joins y
   <a href="https://www.youtube.com/watch?v=et5yQABJ3xI"> Demo - apps to code </a> · <a href="https://www.youtube.com/watch?v=7xTpciZCfpw"> Demo - knowledge graph</a>
 </p>
 
+---
+## Canmore (FinGage) screenshots
+
+This private fork integrates Canmore (FinGage) into Rowboat’s native Electron app. These screenshots use bundled demo data in an isolated local profile; financial figures are illustrative, not audited statements. See the [FinGage demo guide](docs/fingage-demo-guide.md) for a walkthrough.
+
+### Financial overview
+
+![Canmore financial overview with revenue, liabilities, outstanding invoices, and a cash-flow forecast](assets/screenshots/overview.png)
+
+<details>
+<summary>More screenshots: inventory, income ledger, and reports</summary>
+
+### Inventory and reorders
+
+![Canmore inventory ledger with SKU barcodes, stock counts, and low-stock reorder requests](assets/screenshots/inventory.png)
+
+### Income ledger
+
+![Canmore income ledger with demo client invoices, due dates, and payment statuses](assets/screenshots/income-ledger.png)
+
+### Financial reports
+
+![Canmore illustrative profit-and-loss report with margins and a statement of operations](assets/screenshots/reports.png)
+
+</details>
+
+---
+## Desktop overview
+
 <table>
 <tr>
 <td width="40%" valign="middle">
