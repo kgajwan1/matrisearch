@@ -164,7 +164,7 @@ The desktop app is a personal AI assistant that runs on your machine and joins y
 ---
 ## Canmore (FinGage) screenshots
 
-This private fork integrates Canmore (FinGage) into Rowboat’s native Electron app. These screenshots use bundled demo data in an isolated local profile; financial figures are illustrative, not audited statements. See the [FinGage demo guide](docs/fingage-demo-guide.md) for a walkthrough.
+This private fork integrates Canmore (FinGage) into Rowboat’s native Electron app, with burnt-orange accents and charcoal surfaces in dark mode. These screenshots use bundled demo data in an isolated local profile; financial figures are illustrative, not audited statements. See the [FinGage demo guide](docs/fingage-demo-guide.md) for a walkthrough.
 
 ### Financial overview
 
