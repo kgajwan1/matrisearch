@@ -1,6 +1,15 @@
-# Cairn Matchmaker
+# Matrisearch
 
-Cairn is a local candidate-review prototype built in the [Rowboat Electron workspace](apps/x). The dashboard, feedback, preference preview, comparison, and intake screens use fictional profiles. Gemma inference, platform imports, scoring, and saving are simulated; there is no business database to configure.
+Matrisearch is a personal, local-first project for deciding which matrimonial profiles to review next. The goal is to compare profiles against my own criteria and understand why one ranks above another, not to predict mutual interest.
+
+**Available today:** Cairn, the desktop prototype in the [Rowboat Electron workspace](apps/x), has eleven clickable scenarios with fictional profiles. Live profile intake, local Gemma inference, photo ratings, ranking, and persistent storage are planned, not implemented.
+
+## How I want to use it
+
+1. **Select a profile.** I sign in to Shaadi.com or Jeevansathi.com myself in Rowboat's browser and choose a profile to review. The agent would import only what the platform permits. Where automated intake isn't permitted, I would enter permitted details manually.
+2. **Review the evidence.** A local agent would extract stated facts and link each one to its source excerpt so I can check or correct it. If a profile doesn't say whether someone wants to relocate, that criterion stays unanswered rather than counting as a conflict.
+3. **Add my own attraction rating.** I could attach a photo I have permission to use and record my personal reaction. For example, I might rate a photo **4/5** and choose to give attraction **20%** of my ranking. Earlier ratings would help me use my scale consistently; the agent would not grade faces or guess a missing rating.
+4. **Compare eligible profiles.** A confirmed deal-breaker would take precedence over weighted criteria. For the remaining profiles, the dashboard would show the overall fit, the contribution of my rating, and how many criteria are documented. An unrated photo would be marked unknown, not scored as zero. Feedback could prompt a proposed weight change, but only my approval would apply it.
 
 ## Run the desktop app
 
