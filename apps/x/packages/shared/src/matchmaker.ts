@@ -14,7 +14,7 @@ export const MatchmakerProfileFactSchema = z.object({
 export const MatchmakerCriterionSchema = z.discriminatedUnion('kind', [
   CriterionBase.extend({ kind: z.literal('deal-breaker') }),
   CriterionBase.extend({ kind: z.literal('weighted'), weight: z.number().int().min(1).max(5) }),
-  CriterionBase.extend({ kind: z.literal('flexible'), flexibility: z.string().min(1) }),
+  CriterionBase.extend({ kind: z.literal('flexible'), flexibility: z.string().refine((value) => value.trim().length > 0, 'Flexibility is required') }),
 ]);
 
 export const MatchmakerPreferenceVersionSchema = z.object({

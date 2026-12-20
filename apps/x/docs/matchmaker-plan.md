@@ -16,6 +16,8 @@ The Electron main window opens directly to the Cairn ranked dashboard, with no F
 5. **Integrate intake from both platforms.** Confirm each platform's permitted access methods before building its adapter. Map permitted imports into the same candidate schema as manual entry and retain their source. Where automated access is not permitted, keep user-provided input as the intake path. Automated outreach is out of scope.
 6. **Connect ranking, comparison, and feedback.** The Compatibility Engine checks deal-breakers first: a contradiction is a mismatch; missing evidence needs clarification. Rank eligible candidates against weighted preferences and display evidence coverage alongside the score. The dashboard should show why one candidate ranks above another and support Shortlist, Pass, and Revisit. Reuse stored facts when only preferences change.
 
+The Preference Engine persists profile facts, proposals, and approved versions in the local Rowboat work directory. Callers capture the active version ID when starting a proposal and pass that same ID when saving it, even if another proposal was approved in the meantime. The dashboard examples are not connected to this store; editors are part of step 4.
+
 ## Feedback loop: passing on a 92/100 match
 
 Save the pass immediately. Offer an optional prompt: **“This profile ranked highly on your current criteria. What did the assessment miss?”** The answer determines what happens next:

@@ -65,14 +65,18 @@ export function saveMatchmakerProfileFacts(facts: MatchmakerProfileFact[]): Matc
 }
 
 export function proposeMatchmakerPreferences(
+  baseVersionId: string,
   criteria: MatchmakerCriterion[],
   rationale?: string,
 ): MatchmakerPreferenceState {
   const state = readState();
+  if (!state.approvedVersions.some((version) => version.id === baseVersionId)) {
+    throw new Error(`Approved preference version not found: ${baseVersionId}`);
+  }
   const validatedCriteria = criteria.map((criterion) => MatchmakerCriterionSchema.parse(criterion));
   state.proposals.push({
     id: randomUUID(),
-    baseVersionId: currentVersion(state).id,
+    baseVersionId,
     createdAt: new Date().toISOString(),
     criteria: validatedCriteria,
     ...(rationale === undefined ? {} : { rationale }),

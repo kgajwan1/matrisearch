@@ -41,7 +41,7 @@ describe('matchmaker preference engine', () => {
   it('keeps profile facts separate and leaves proposals inactive until approval', async () => {
     const engine = await loadPreferences();
     engine.saveMatchmakerProfileFacts([{ id: 'location', label: 'Location', value: 'Chicago' }]);
-    engine.proposeMatchmakerPreferences(criteria, 'Initial criteria');
+    engine.proposeMatchmakerPreferences(engine.getApprovedPreferenceVersion().id, criteria, 'Initial criteria');
 
     expect(engine.getApprovedPreferenceVersion().criteria).toEqual([]);
     const pending = engine.loadMatchmakerPreferenceState();
@@ -56,7 +56,7 @@ describe('matchmaker preference engine', () => {
 
   it('persists the approved version across module reloads', async () => {
     const engine = await loadPreferences();
-    const proposal = engine.proposeMatchmakerPreferences(criteria).proposals[0];
+    const proposal = engine.proposeMatchmakerPreferences(engine.getApprovedPreferenceVersion().id, criteria).proposals[0];
     engine.approveMatchmakerPreferenceProposal(proposal.id);
 
     vi.resetModules();
@@ -65,10 +65,28 @@ describe('matchmaker preference engine', () => {
     expect(reloaded.loadMatchmakerPreferenceState().proposals[0].status).toBe('approved');
   });
 
+  it('preserves approved snapshots when criteria and profile facts change', async () => {
+    const engine = await loadPreferences();
+    const first = engine.proposeMatchmakerPreferences(engine.getApprovedPreferenceVersion().id, criteria).proposals[0];
+    engine.approveMatchmakerPreferenceProposal(first.id);
+    const previous = engine.getApprovedPreferenceVersion();
+    const changedCriteria: MatchmakerCriterion[] = [
+      { id: 'shared-values', label: 'Shared values', kind: 'weighted', weight: 1 },
+    ];
+    const second = engine.proposeMatchmakerPreferences(previous.id, changedCriteria).proposals[1];
+    engine.approveMatchmakerPreferenceProposal(second.id);
+    engine.saveMatchmakerProfileFacts([{ id: 'location', label: 'Location', value: 'Seattle' }]);
+
+    const state = engine.loadMatchmakerPreferenceState();
+    expect(state.approvedVersions[1]).toEqual(previous);
+    expect(engine.getApprovedPreferenceVersion()).toMatchObject({ version: 2, criteria: changedCriteria });
+  });
+
   it('refuses to approve a proposal based on a superseded version', async () => {
     const engine = await loadPreferences();
-    const first = engine.proposeMatchmakerPreferences(criteria).proposals[0];
-    const stale = engine.proposeMatchmakerPreferences([]).proposals[1];
+    const baseVersionId = engine.getApprovedPreferenceVersion().id;
+    const first = engine.proposeMatchmakerPreferences(baseVersionId, criteria).proposals[0];
+    const stale = engine.proposeMatchmakerPreferences(baseVersionId, []).proposals[1];
     engine.approveMatchmakerPreferenceProposal(first.id);
 
     expect(() => engine.approveMatchmakerPreferenceProposal(stale.id)).toThrow(/outdated/);
@@ -78,7 +96,7 @@ describe('matchmaker preference engine', () => {
 
   it('dismisses a proposal without changing approved preferences', async () => {
     const engine = await loadPreferences();
-    const proposal = engine.proposeMatchmakerPreferences(criteria).proposals[0];
+    const proposal = engine.proposeMatchmakerPreferences(engine.getApprovedPreferenceVersion().id, criteria).proposals[0];
 
     const dismissed = engine.dismissMatchmakerPreferenceProposal(proposal.id);
     expect(dismissed.proposals[0].status).toBe('dismissed');
@@ -87,8 +105,30 @@ describe('matchmaker preference engine', () => {
 
   it('rejects weighted preferences outside the supported range', async () => {
     const engine = await loadPreferences();
-    expect(() => engine.proposeMatchmakerPreferences([
+    expect(() => engine.proposeMatchmakerPreferences(engine.getApprovedPreferenceVersion().id, [
       { id: 'values', label: 'Shared values', kind: 'weighted', weight: 0 },
     ])).toThrow();
+  });
+
+  it('keeps the original base when a proposal is saved after another approval', async () => {
+    const engine = await loadPreferences();
+    const original = engine.getApprovedPreferenceVersion();
+    const first = engine.proposeMatchmakerPreferences(original.id, criteria).proposals[0];
+    engine.approveMatchmakerPreferenceProposal(first.id);
+
+    const delayed = engine.proposeMatchmakerPreferences(original.id, []).proposals[1];
+    expect(delayed.baseVersionId).toBe(original.id);
+    expect(() => engine.approveMatchmakerPreferenceProposal(delayed.id)).toThrow(/outdated/);
+    expect(engine.getApprovedPreferenceVersion()).toMatchObject({ version: 1, criteria });
+    expect(engine.loadMatchmakerPreferenceState().approvedVersions[0]).toEqual(original);
+  });
+
+  it('rejects proposals with an unknown base version or blank flexibility', async () => {
+    const engine = await loadPreferences();
+    expect(() => engine.proposeMatchmakerPreferences('unknown', criteria)).toThrow(/version not found/);
+    expect(() => engine.proposeMatchmakerPreferences(engine.getApprovedPreferenceVersion().id, [
+      { id: 'distance', label: 'Distance', kind: 'flexible', flexibility: '  ' },
+    ])).toThrow(/Flexibility is required/);
+    expect(engine.loadMatchmakerPreferenceState().proposals).toEqual([]);
   });
 });
