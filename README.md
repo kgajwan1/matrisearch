@@ -12,7 +12,7 @@ The long-term direction is a workspace that connects reliable business records w
 
 ![Canmore financial overview](assets/screenshots/overview.png)
 
-The screenshots use bundled demo data in an isolated local profile. Financial figures are illustrative, not audited statements. See the [demo guide](docs/fingage-demo-guide.md) for a walkthrough and limitations.
+The screenshots use bundled demo data in an isolated local profile. Financial figures are illustrative, not audited statements.
 
 <details>
 <summary>More screenshots</summary>
@@ -45,14 +45,14 @@ The screenshots use bundled demo data in an isolated local profile. Financial fi
 | **Forecasting** | See a seven-day estimate of recorded units sold based on the preceding 28 complete days, when sufficient movement history is available. Demo mode is simulated. [Forecast details and limitations](apps/x/docs/fingage-sales-forecast.md). |
 | **Connections and exports** | Open Rowboat's Connected Accounts and MCP settings. Export inventory, invoices, bills, payroll, and summary data as CSV. Available integrations depend on the runtime and authorization. |
 
-Support conversations are personal and device-local, scoped by business and Gmail account. Shared knowledge notes require explicit review, and access is cleared on restart. Gmail sends require approval for each message. See the [integration contract](FINGAGE_ROWBOAT_INTEGRATION_CONTRACT.md#support-assistant) for the full boundaries.
+Support conversations are personal and device-local, scoped by business and Gmail account. Shared knowledge notes require explicit review, and access is cleared on restart. Gmail sends require approval for each message.
 
 ### Important limitations
 
 - The profit-and-loss presentation is demo data, not an audited statement; tax figures and deadlines are organizational aids, not tax advice.
 - No direct deposit, bank transfer, automatic tax filing, or external submission is performed. Connector import and review flows are not implemented.
 - Businesses are isolated for the active Rowboat user; shared-account and cross-user business access are not implemented. Local records and Support history do not sync between devices.
-- Exports are data extracts, not backups or official filings. Review the [demo guide](docs/fingage-demo-guide.md) and [business-data guide](apps/x/docs/fingage-business-data.md) before relying on stored data.
+- Exports are data extracts, not backups or official filings.
 
 ## Potential capabilities
 
@@ -87,7 +87,7 @@ These describe the direction Canmore could take beyond its current implementatio
 - Help users investigate questions across approved business data, explicitly shared notes, and connected sources while identifying where information came from.
 - Explore approval-gated workflows for proposed actions; keep business changes and external sends under user control.
 
-The [integration plan](FINGAGE_ROWBOAT_INTEGRATION_PLAN.md) describes the detailed work, dependencies, and outstanding decisions. Potential capabilities above are not a committed roadmap.
+Potential capabilities above are not a committed roadmap.
 
 ## How it fits together
 
@@ -103,7 +103,7 @@ flowchart LR
   Rowboat --> Services["Authorized models and connected services"]
 ```
 
-Business records are the source of truth for business workflows. External sources provide context, not automatic imports. Model providers and connected services receive data needed for the requested operation; reviewing a note before sharing it with Support is especially important. See the [integration contract](FINGAGE_ROWBOAT_INTEGRATION_CONTRACT.md) for data ownership, approvals, and error behavior.
+Business records are the source of truth for business workflows. External sources provide context, not automatic imports. Model providers and connected services receive data needed for the requested operation; reviewing a note before sharing it with Support is especially important.
 
 ## Run the integrated desktop app
 
@@ -125,14 +125,14 @@ Access to the private repository is required. The app runs through the native El
 ### Storage and optional services
 
 - **Local storage:** Without `FINGAGE_DATABASE_URL`, business records use per-business files under Electron's `userData/fingage-business` directory. Back up this directory with the app closed.
-- **PostgreSQL:** Configure `FINGAGE_DATABASE_URL` in `apps/x/apps/main/.env` using a runtime credential. Database migrations are a separate deployment operation and TLS verification is required. Follow the [business-data guide](apps/x/docs/fingage-business-data.md) for setup, migrations, access, and recovery; never commit credentials.
+- **PostgreSQL:** Configure `FINGAGE_DATABASE_URL` in `apps/x/apps/main/.env` using a runtime credential. Database migrations are a separate deployment operation and TLS verification is required. Never commit credentials.
 - **Assistant and integrations:** Configure the desired model and connected services in Rowboat settings. Google connection setup is documented in [Google setup](google-setup.md). Voice Support requires an OpenAI provider and API key; Gmail features require a verified connection and the necessary scopes.
 
 A configured database failure is shown rather than silently switching to local storage. Check the storage notice before relying on changes.
 
 ### Test and package
 
-From `apps/x`, `npm test` runs the workspace tests and `npm run typecheck` runs the workspace type checks. The demo guide includes a [manual QA checklist](docs/fingage-demo-guide.md#demo-qa-checklist).
+From `apps/x`, `npm test` runs the workspace tests and `npm run typecheck` runs the workspace type checks.
 
 For a desktop package, after installing and building the workspaces above, run from the repository root:
 
@@ -151,9 +151,5 @@ The unpacked application is written under `apps/x/apps/main/out/`. For an unsign
 | [`apps/x`](apps/x) | Electron app, Rowboat runtime, and related packages |
 | [`apps/harbor`](apps/harbor) | Harbor Spaces server and protocol |
 | [`src`](src) | Standalone FinGage prototype; not the integrated desktop app |
-| [Demo guide](docs/fingage-demo-guide.md) | Walkthrough, backup guidance, and known limitations |
-| [Business-data guide](apps/x/docs/fingage-business-data.md) | Persistence, migrations, Support access, and recovery |
-| [Integration contract](FINGAGE_ROWBOAT_INTEGRATION_CONTRACT.md) | Architecture, data boundaries, and approvals |
-| [Integration plan](FINGAGE_ROWBOAT_INTEGRATION_PLAN.md) | Implementation details and potential next steps |
 
 For upstream Rowboat capabilities and downloads, see the [Rowboat project](https://github.com/rowboatlabs/rowboat). Upstream releases are not Canmore builds. This repository is licensed under [Apache 2.0](LICENSE).
