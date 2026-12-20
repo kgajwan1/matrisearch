@@ -1,8 +1,40 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { MatchmakerScreen } from './MatchmakerScreen';
 
-afterEach(cleanup);
+vi.mock('@/components/browser-pane/BrowserPane', () => ({
+  BrowserPane: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Close browser</button>,
+}));
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it.each([['Shaadi.com', 'https://www.shaadi.com/'], ['Jeevansathi.com', 'https://www.jeevansathi.com/']])('opens %s in the native browser and returns to the demo', async (name, url) => {
+  const invoke = vi.fn().mockResolvedValue({ ok: true });
+  vi.stubGlobal('ipc', { invoke });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: `Open ${name}` }));
+  fireEvent.click(await app.findByRole('button', { name: 'Close browser' }));
+  expect(invoke).toHaveBeenCalledWith('browser:newTab', { url });
+  expect(app.getByTitle('Cairn: Ranked dashboard')).toBeInTheDocument();
+});
+
+it('keeps the demo visible when the native tab cannot open', async () => {
+  vi.stubGlobal('ipc', { invoke: vi.fn().mockResolvedValue({ ok: false, error: 'Browser unavailable' }) });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Open Shaadi.com' }));
+  expect(await app.findByRole('alert')).toHaveTextContent('Browser unavailable');
+  expect(app.getByTitle('Cairn: Ranked dashboard')).toBeInTheDocument();
+});
+
+it('returns directly to the ranked dashboard even when the browser was opened from another screen', async () => {
+  vi.stubGlobal('ipc', { invoke: vi.fn().mockResolvedValue({ ok: true }) });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.change(app.getByLabelText('Demo screen'), { target: { value: 'review' } });
+  fireEvent.click(app.getByRole('button', { name: 'Open Shaadi.com' }));
+  await app.findByRole('button', { name: 'Close browser' });
+  fireEvent.click(app.getByRole('button', { name: 'Back to dashboard' }));
+  expect(app.getByTitle('Cairn: Ranked dashboard')).toBeInTheDocument();
+});
 
 it('opens the ranked dashboard and links pass feedback to the approval preview', () => {
   const app = render(<MatchmakerScreen />);

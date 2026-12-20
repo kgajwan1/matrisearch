@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NativeSelect } from '@/components/kit/input';
+import { Button } from '@/components/kit/button';
+import { BrowserPane } from '@/components/browser-pane/BrowserPane';
 import styles from './demo.css?inline';
 import controls from './controls.js?raw';
 
@@ -11,12 +13,33 @@ const screens = {
 };
 type Screen = keyof typeof screens;
 const documents = import.meta.glob<string>('./*.html', { eager: true, query: '?raw', import: 'default' });
+const platforms = { 'Shaadi.com': 'https://www.shaadi.com/', 'Jeevansathi.com': 'https://www.jeevansathi.com/' };
 function isScreen(value: unknown): value is Screen {
   return typeof value === 'string' && Object.hasOwn(screens, value);
 }
 
 export function MatchmakerScreen() {
   const [screen, setScreen] = useState<Screen>('dashboard');
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState('');
+  async function openPlatform(url: string) {
+    setError('');
+    if (!window.ipc) {
+      setError('Open the Cairn desktop app to use the sign-in browser.');
+      return;
+    }
+    setOpening(true);
+    try {
+      const result = await window.ipc.invoke('browser:newTab', { url });
+      if (!result.ok) throw new Error(result.error || 'Could not open the browser tab.');
+      setBrowserOpen(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open the browser tab.');
+    } finally {
+      setOpening(false);
+    }
+  }
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     function navigate(event: MessageEvent) {
@@ -34,14 +57,17 @@ export function MatchmakerScreen() {
 
   return <main className="flex h-dvh flex-col bg-background text-foreground">
     <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border py-2 pl-24 pr-4 text-sm [-webkit-app-region:drag]">
-      <strong>Cairn · Local demo</strong>
-      <label className="ml-auto flex items-center gap-2 [-webkit-app-region:no-drag]">Demo screen
+      <strong>Cairn</strong>
+      {(browserOpen || screen !== 'dashboard') && <Button variant="outline" size="sm" disabled={opening} className="[-webkit-app-region:no-drag]" onClick={() => { setBrowserOpen(false); setScreen('dashboard'); setError(''); }}>Back to dashboard</Button>}
+      {Object.entries(platforms).map(([name, url]) => <Button key={name} variant="outline" size="sm" disabled={opening} className="[-webkit-app-region:no-drag]" onClick={() => void openPlatform(url)}>Open {name}</Button>)}
+      {!browserOpen && <label className="ml-auto flex items-center gap-2 [-webkit-app-region:no-drag]">Demo screen
         <NativeSelect value={screen} onChange={e => { if (isScreen(e.target.value)) setScreen(e.target.value); }}>
           {Object.entries(screens).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </NativeSelect>
-      </label>
+      </label>}
     </header>
-    <iframe ref={frame} key={screen} title={`Cairn: ${screens[screen]}`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} className="block min-h-0 w-full flex-1 border-0" />
-    <footer className="border-t border-border px-4 py-1 text-xs text-muted-foreground">Fictional profiles. Gemma, scoring, imports and saving are simulated. Dimmed controls are illustrative.</footer>
+    {error && <p role="alert" className="px-4 py-1 text-destructive">{error}</p>}
+    {browserOpen ? <BrowserPane onClose={() => setBrowserOpen(false)} /> : <iframe ref={frame} key={screen} title={`Cairn: ${screens[screen]}`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} className="block min-h-0 w-full flex-1 border-0" />}
+    <footer className="border-t border-border px-4 py-1 text-xs text-muted-foreground">{browserOpen ? 'Live website. Sign in directly with the platform. No profiles are imported.' : 'Fictional profiles. Gemma, scoring, imports and saving are simulated. Dimmed controls are illustrative.'}</footer>
   </main>;
 }
