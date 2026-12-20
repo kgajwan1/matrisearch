@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowUp, LoaderCircle, Sparkles, X } from 'lucide-react'
+import { ArrowUp, Sparkles, X } from 'lucide-react'
+import { Button, IconButton, TextButton } from '@/components/kit/button'
+import { Textarea } from '@/components/kit/textarea'
+import { SectionTitle, Spinner } from '@/components/kit/page'
 import { useSessionChat } from '@/hooks/useSessionChat'
 import { ChatSessionPane } from '@/components/chat-session'
 import { createEmptyChatTabViewState } from '@/lib/chat-conversation'
@@ -44,21 +47,21 @@ export function AskMailButton({ threadId, searchQuery, onConnect }: {
 
   return (
     <>
-      <button type="button" className="gmail-ask-mail-button" onClick={() => void openMail()} disabled={checking}>
-        {checking ? <LoaderCircle size={16} className="animate-spin" /> : <Sparkles size={16} />}
+      <Button size="sm" pill onClick={() => void openMail()} disabled={checking}>
+        {checking ? <Spinner /> : <Sparkles />}
         Ask Mail
-      </button>
+      </Button>
       {error && <span role="alert" className="max-w-64 text-xs text-destructive">{error}</span>}
       {open && accountEmail && (
         <div className="pointer-events-none fixed inset-0 z-[60] flex justify-end" role="presentation">
           <section aria-label="Ask Mail" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') setOpen(false) }} className="pointer-events-auto flex h-full w-full max-w-xl flex-col border-l border-border bg-background p-5 text-foreground shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold">Ask Mail</h2>
+                <SectionTitle>Ask Mail</SectionTitle>
                 <p className="text-xs text-muted-foreground">{accountEmail}</p>
                 <p className="mt-1 text-xs text-muted-foreground">Search, read, and draft. Every send requires your approval.</p>
               </div>
-              <button type="button" aria-label="Close Ask Mail" onClick={() => setOpen(false)} className="rounded-lg p-2 hover:bg-accent"><X size={18} /></button>
+              <IconButton label="Close Ask Mail" onClick={() => setOpen(false)}><X /></IconButton>
             </div>
             <MailSession
               key={accountEmail.toLowerCase()}
@@ -134,7 +137,7 @@ function MailSession({ accountEmail, threadId, searchQuery, sessionId, onSession
   return (
     <div className="mt-4 flex min-h-0 flex-1 flex-col">
       {(error || session.error) && <p role="alert" className="mb-2 text-sm text-destructive">{error ?? session.error}</p>}
-      {!sessionId && !creating && <button type="button" onClick={() => setAttempt((value) => value + 1)} className="mb-2 text-sm underline">Retry starting Ask Mail</button>}
+      {!sessionId && !creating && <TextButton onClick={() => setAttempt((value) => value + 1)} className="mb-2 self-start">Retry starting Ask Mail</TextButton>}
       {(creating || session.loading) && <p role="status" className="text-sm text-muted-foreground">Loading mail conversation…</p>}
       <div className="min-h-0 flex-1">
         <ChatSessionPane
@@ -154,7 +157,7 @@ function MailSession({ accountEmail, threadId, searchQuery, sessionId, onSession
         />
       </div>
       <form onSubmit={(event) => void submit(event)} className="mt-3 flex items-end gap-2 border-t border-border pt-3">
-        <textarea
+        <Textarea
           aria-label="Message Ask Mail"
           placeholder="Ask about your Gmail or draft a reply…"
           value={message}
@@ -164,11 +167,11 @@ function MailSession({ accountEmail, threadId, searchQuery, sessionId, onSession
           }}
           disabled={!sessionId || session.loading || submitting}
           rows={2}
-          className="min-h-11 flex-1 resize-none rounded-xl border border-border bg-background px-3 py-2 text-sm"
+          className="min-h-11 flex-1 resize-none"
         />
-        <button type="submit" aria-label="Send mail question" disabled={!sessionId || session.loading || submitting || !message.trim()} className="rounded-xl bg-primary p-3 text-primary-foreground disabled:opacity-40"><ArrowUp size={18} /></button>
+        <IconButton type="submit" label="Send mail question" variant="default" size="xl" disabled={!sessionId || session.loading || submitting || !message.trim()}><ArrowUp /></IconButton>
       </form>
-      <button type="button" onClick={onConnect} className="mt-2 self-start text-xs text-muted-foreground underline">Connected Accounts</button>
+      <TextButton onClick={onConnect} className="mt-2 self-start">Connected Accounts</TextButton>
     </div>
   )
 }

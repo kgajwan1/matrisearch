@@ -1,141 +1,15 @@
-@import "tailwindcss" source(none);
+@layer theme, base, vendor, components, utilities, overrides;
+@import "../styles/theme.css" source(none);
 @source "./*.html";
-@theme {
-  --color-match: #1B6B46;
-  --color-on-match: #FFFFFF;
-  --color-match-container: #E5F4EC;
-  --color-on-match-container: #0F462C;
-  --color-unknown: #7A5400;
-  --color-on-unknown: #FFFFFF;
-  --color-unknown-container: #FDF2D6;
-  --color-on-unknown-container: #4D3400;
-  --color-light-primary: #223B6B;
-  --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #3B5284;
-  --color-light-on-primary-container: #FFFFFF;
-  --color-light-secondary: #565E74;
-  --color-light-on-secondary: #FFFFFF;
-  --color-light-secondary-container: #DAE2FC;
-  --color-light-on-secondary-container: #131B2E;
-  --color-light-tertiary: #745B0E;
-  --color-light-on-tertiary: #FFFFFF;
-  --color-light-tertiary-container: #FFEFCF;
-  --color-light-on-tertiary-container: #3D2E00;
-  --color-light-error: #BA1A1A;
-  --color-light-on-error: #FFFFFF;
-  --color-light-error-container: #FFDAD6;
-  --color-light-on-error-container: #690005;
-  --color-light-background: #FAF8FD;
-  --color-light-on-background: #1A1B1F;
-  --color-light-surface: #FAF8FD;
-  --color-light-surface-dim: #DBD9DE;
-  --color-light-surface-bright: #FFFFFF;
-  --color-light-surface-container-lowest: #FFFFFF;
-  --color-light-surface-container-low: #F4F3F8;
-  --color-light-surface-container: #EFEDF2;
-  --color-light-surface-container-high: #E9E7EC;
-  --color-light-surface-container-highest: #E3E2E7;
-  --color-light-on-surface: #1A1B1F;
-  --color-light-surface-variant: #E1E2ED;
-  --color-light-on-surface-variant: #44464F;
-  --color-light-outline: #757780;
-  --color-light-outline-variant: #C4C6D0;
-  --color-light-inverse-surface: #2F3034;
-  --color-light-inverse-on-surface: #F2F0F5;
-  --color-light-inverse-primary: #AFC6FF;
-  --color-dark-primary: #AFC6FF;
-  --color-dark-on-primary: #152F5F;
-  --color-dark-primary-container: #3B5284;
-  --color-dark-on-primary-container: #FFFFFF;
-  --color-dark-secondary: #BEC6DF;
-  --color-dark-on-secondary: #283044;
-  --color-dark-secondary-container: #3E465B;
-  --color-dark-on-secondary-container: #DAE2FC;
-  --color-dark-tertiary: #E4C36E;
-  --color-dark-on-tertiary: #3D2E00;
-  --color-dark-tertiary-container: #594400;
-  --color-dark-on-tertiary-container: #FFEFCF;
-  --color-dark-error: #FFB4AB;
-  --color-dark-on-error: #690005;
-  --color-dark-error-container: #93000A;
-  --color-dark-on-error-container: #FFDAD6;
-  --color-dark-background: #121317;
-  --color-dark-on-background: #E3E2E7;
-  --color-dark-surface: #121317;
-  --color-dark-surface-dim: #121317;
-  --color-dark-surface-bright: #38393D;
-  --color-dark-surface-container-lowest: #0D0E11;
-  --color-dark-surface-container-low: #1A1B1F;
-  --color-dark-surface-container: #1F1F23;
-  --color-dark-surface-container-high: #292A2D;
-  --color-dark-surface-container-highest: #343538;
-  --color-dark-on-surface: #E3E2E7;
-  --color-dark-surface-variant: #44464F;
-  --color-dark-on-surface-variant: #C4C6D0;
-  --color-dark-outline: #8E909A;
-  --color-dark-outline-variant: #44464F;
-  --color-dark-inverse-surface: #E3E2E7;
-  --color-dark-inverse-on-surface: #2F3034;
-  --color-dark-inverse-primary: #475D90;
-  --spacing-gutter-xs: 4px;
-  --spacing-gutter-sm: 8px;
-  --spacing-gutter-md: 12px;
-  --spacing-gutter-lg: 16px;
-  --spacing-gutter-xl: 24px;
-  --spacing-section: 32px;
-  --spacing-page-margin: 16px;
-  --text-display-sm: 24px;
-  --text-display-sm--line-height: 30px;
-  --text-display-sm--letter-spacing: -0.4px;
-  --text-display-sm--font-weight: 600;
-  --text-headline-md: 18px;
-  --text-headline-md--line-height: 24px;
-  --text-headline-md--letter-spacing: -0.2px;
-  --text-headline-md--font-weight: 600;
-  --text-title-md: 15px;
-  --text-title-md--line-height: 20px;
-  --text-title-md--letter-spacing: -0.1px;
-  --text-title-md--font-weight: 600;
-  --text-title-sm: 13px;
-  --text-title-sm--line-height: 18px;
-  --text-title-sm--letter-spacing: 0px;
-  --text-title-sm--font-weight: 600;
-  --text-body-md: 14px;
-  --text-body-md--line-height: 21px;
-  --text-body-md--letter-spacing: 0px;
-  --text-body-md--font-weight: 400;
-  --text-body-sm: 13px;
-  --text-body-sm--line-height: 19px;
-  --text-body-sm--letter-spacing: 0px;
-  --text-body-sm--font-weight: 400;
-  --text-label-lg: 13px;
-  --text-label-lg--line-height: 18px;
-  --text-label-lg--letter-spacing: 0px;
-  --text-label-lg--font-weight: 500;
-  --text-label-md: 12px;
-  --text-label-md--line-height: 16px;
-  --text-label-md--letter-spacing: 0.1px;
-  --text-label-md--font-weight: 500;
-  --text-label-sm: 12px;
-  --text-label-sm--line-height: 14px;
-  --text-label-sm--letter-spacing: 0.2px;
-  --text-label-sm--font-weight: 500;
-  --text-mono-md: 13px;
-  --text-mono-md--line-height: 18px;
-  --text-mono-md--letter-spacing: 0px;
-  --text-mono-md--font-weight: 400;
-  --text-mono-sm: 12px;
-  --text-mono-sm--line-height: 14px;
-  --text-mono-sm--letter-spacing: 0.1px;
-  --text-mono-sm--font-weight: 400;
+
+@layer components {
+  button, a { cursor: pointer; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--color-light-primary); outline-offset: 2px; }
+  :target { outline: 2px solid var(--color-light-primary); }
+  nav { flex-wrap: wrap; }
+  button:disabled { opacity: .58; cursor: not-allowed; }
+  [data-action][aria-pressed="true"] { outline: 2px solid var(--color-light-primary); }
+  #demo-response { padding: 8px; background: var(--color-match-container); color: var(--color-on-match-container); }
+  @media (max-width: 767px) { aside[aria-label="Candidate tiers"] { max-height: 32vh; overflow: auto; } }
+  @media (max-width: 850px) { body > div > header { height: auto; flex-wrap: wrap; padding-block: 8px; } }
 }
-body { margin: 0; font-family: system-ui, sans-serif; }
-button, a { cursor: pointer; }
-button:focus-visible, a:focus-visible { outline: 2px solid #223b6b; outline-offset: 2px; }
-:target { outline: 2px solid #223b6b; }
-nav { flex-wrap: wrap; }
-button:disabled { opacity: .58; cursor: not-allowed; }
-[data-action][aria-pressed="true"] { outline: 2px solid #223b6b; }
-#demo-response { padding: 8px; background: #e5f4ec; color: #0f462c; }
-@media (max-width: 767px) { aside[aria-label="Candidate tiers"] { max-height: 32vh; overflow: auto; } }
-@media (max-width: 850px) { body > div > header { height: auto; flex-wrap: wrap; padding-block: 8px; } }

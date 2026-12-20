@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { NativeSelect } from '@/components/kit/input';
 import styles from './demo.css?inline';
 import controls from './controls.js?raw';
 
@@ -31,16 +32,16 @@ export function MatchmakerScreen() {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${screens[screen]}</title><style>${styles}</style></head>${body.replace('</body>', () => `<script>${controls}</script></body>`)}</html>`;
   }, [screen]);
 
-  return <main className="flex h-dvh flex-col bg-white text-slate-800">
-    <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 py-2 pl-24 pr-4 text-sm [-webkit-app-region:drag]">
+  return <main className="flex h-dvh flex-col bg-background text-foreground">
+    <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border py-2 pl-24 pr-4 text-sm [-webkit-app-region:drag]">
       <strong>Cairn · Local demo</strong>
       <label className="ml-auto flex items-center gap-2 [-webkit-app-region:no-drag]">Demo screen
-        <select value={screen} onChange={e => { if (isScreen(e.target.value)) setScreen(e.target.value); }} className="rounded border border-slate-300 p-1">
+        <NativeSelect value={screen} onChange={e => { if (isScreen(e.target.value)) setScreen(e.target.value); }}>
           {Object.entries(screens).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-        </select>
+        </NativeSelect>
       </label>
     </header>
     <iframe ref={frame} key={screen} title={`Cairn: ${screens[screen]}`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} className="block min-h-0 w-full flex-1 border-0" />
-    <footer className="border-t border-slate-200 px-4 py-1 text-xs text-slate-600">Fictional profiles. Gemma, scoring, imports and saving are simulated. Dimmed controls are illustrative.</footer>
+    <footer className="border-t border-border px-4 py-1 text-xs text-muted-foreground">Fictional profiles. Gemma, scoring, imports and saving are simulated. Dimmed controls are illustrative.</footer>
   </main>;
 }
