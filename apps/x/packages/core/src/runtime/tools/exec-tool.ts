@@ -53,7 +53,7 @@ export async function execTool(agentTool: z.infer<typeof ToolAttachment>, input:
             if (agentTool.name.startsWith('gmail_') || (agentTool.name === 'app-navigation' && input.view === 'email')) {
                 const subUseCase = getCurrentUseCase()?.subUseCase;
                 const callerCategory = agentTool.name === 'app-navigation' ? 'chat_read_view'
-                    : subUseCase === 'fingage_support' ? 'support' : subUseCase === 'ask_mail' ? 'ask_mail' : 'chat_gmail_tool';
+                    : subUseCase === 'ask_mail' ? 'ask_mail' : 'chat_gmail_tool';
                 return withGmailCaller({ callerCategory, runId: ctx?.runId, sessionId: ctx?.sessionId, toolCallId: ctx?.toolCallId }, () => builtinTool.execute(input, ctx));
             }
             return builtinTool.execute(input, ctx);

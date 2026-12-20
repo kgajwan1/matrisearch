@@ -1,0 +1,145 @@
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen w-full flex flex-col" >
+
+    <!-- Shared Cairn Top Bar -->
+    <header class="h-12 border-b border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg flex items-center justify-between gap-gutter-lg shrink-0">
+      <div class="flex items-center gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-sm bg-light-primary text-light-on-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">◈</span>
+          </span>
+          <span class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Cairn</span>
+        </div>
+        <span class="text-light-outline-variant">/</span>
+        <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Local vault · Chicago</span>
+      </div>
+      <nav aria-label="Primary" class="flex items-center gap-gutter-xs">
+        <a data-screen="dashboard" href="#" aria-current="page" class="px-gutter-md py-1 rounded bg-light-secondary-container text-light-on-secondary-container font-label text-label-md" data-design-text-token="label-md">Dashboard</a>
+        <a data-screen="compare" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Compare</a>
+        <a data-screen="profile" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Profile &amp; Preferences</a>
+        <a data-screen="intake" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Intake</a>
+      </nav>
+      <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">
+        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">▣</span>
+        Stays on this device
+      </span>
+    </header>
+
+    <div class="flex-1 grid grid-cols-1 md:grid-cols-[minmax(245px,35%)_minmax(0,1fr)] min-h-0">
+      <!-- Left Pane: Current (Unchanged) List -->
+      <aside aria-label="Candidate tiers" class="bg-light-surface border-r border-light-outline-variant p-gutter-md flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between px-1">
+          <h1 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Candidates</h1>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Preview active</span>
+        </div>
+        <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs">
+          <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">#1 Ravi Anand, 34 · Denver</span>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">87/100 fit · 9 of 10 criteria documented</span>
+        </div>
+        <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs">
+          <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">#2 Daniel Okafor, 33 · Chicago</span>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">84/100 fit · 9 of 10 criteria documented</span>
+        </div>
+        <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs">
+          <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">#3 Nora Ellis, 30</span>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">83/100 fit · 8 of 10 criteria documented</span>
+        </div>
+        <div class="rounded border border-light-primary ring-1 ring-light-primary bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Maya Chen, 31 · Austin</span>
+            <span class="px-1.5 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm" data-design-text-token="label-sm">You decided: Passed</span>
+          </div>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">92/100 fit · 8 of 10 criteria documented</span>
+        </div>
+      </aside>
+
+      <!-- Right Pane: Preference Analyst Dashed Proposal & Preview -->
+      <main aria-label="Preference update preview" class="bg-light-surface-container-lowest p-gutter-xl flex flex-col gap-gutter-lg">
+        <!-- Safety Banner -->
+        <div class="rounded border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-gutter-sm flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">ⓘ</span>
+          <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Nothing changes until you approve.</span>
+        </div>
+
+        <!-- Dashed-Outline Proposal from Preference Analyst -->
+        <section class="rounded-md border border-dashed border-light-primary bg-light-surface-container-low p-gutter-lg flex flex-col gap-gutter-lg">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">☷</span>
+              <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Preference Analyst</h2>
+              <span class="font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">· Proposed update</span>
+            </div>
+
+            <!-- Level Control (High / Medium) -->
+            <div class="flex items-center gap-gutter-sm">
+              <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Target level:</span>
+              <div class="inline-flex rounded border border-light-outline-variant bg-light-surface-container-lowest p-0.5" role="group" aria-label="Target preference level">
+                <button disabled title="Illustrative control in this exported scenario"  type="button" class="px-gutter-md py-0.5 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm" data-design-text-token="label-sm">High</button>
+                <button disabled title="Illustrative control in this exported scenario"  type="button" class="px-gutter-md py-0.5 rounded-sm text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Medium</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+            <div>
+              <div class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Living nearby: Flexible → High</div>
+              <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Maya Chen&#39;s fit score shifts 92 → 71 (remains in Passed).</p>
+            </div>
+            <span class="font-mono text-mono-md text-light-error tabular-nums" data-design-text-token="mono-md">92 → 71</span>
+          </div>
+
+          <!-- Movers List -->
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <h3 class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Projected rank movers</h3>
+              <button data-screen="review" type="button" class="font-label text-label-sm text-light-primary hover:underline" data-design-text-token="label-sm">See all</button>
+            </div>
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest divide-y divide-light-outline-variant">
+              <div class="px-gutter-md py-gutter-sm flex items-center justify-between">
+                <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Daniel Okafor · Chicago</span>
+                <div class="flex items-center gap-gutter-md font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">
+                  <span class="text-light-on-surface">91/100</span>
+                  <span class="px-1.5 py-0.5 rounded-sm bg-match-container text-on-match-container">Rank 2 → 1</span>
+                </div>
+              </div>
+              <div class="px-gutter-md py-gutter-sm flex items-center justify-between">
+                <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Tomas Rivera · Evanston</span>
+                <div class="flex items-center gap-gutter-md font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">
+                  <span class="text-light-on-surface">88/100</span>
+                  <span class="px-1.5 py-0.5 rounded-sm bg-match-container text-on-match-container">Rank 4 → 2</span>
+                </div>
+              </div>
+              <div class="px-gutter-md py-gutter-sm flex items-center justify-between">
+                <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Leila Haddad · Chicago</span>
+                <div class="flex items-center gap-gutter-md font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">
+                  <span class="text-light-on-surface">84/100</span>
+                  <span class="px-1.5 py-0.5 rounded-sm bg-match-container text-on-match-container">Rank 5 → 3</span>
+                </div>
+              </div>
+              <div class="px-gutter-md py-gutter-sm flex items-center justify-between">
+                <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Ravi Anand · Denver</span>
+                <div class="flex items-center gap-gutter-md font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">
+                  <span class="text-light-on-surface">72/100</span>
+                  <span class="px-1.5 py-0.5 rounded-sm bg-light-error-container text-light-on-error-container">Rank 1 → 4</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Nora Tier Shift Notice -->
+          <div class="rounded border border-dashed border-unknown bg-unknown-container px-gutter-md py-gutter-sm flex items-center gap-gutter-sm text-on-unknown-container">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">?</span>
+            <span class="font-body text-body-sm" data-design-text-token="body-sm">Nora Ellis moves to &#34;Promising, needs info&#34; (Living nearby is now High and undocumented).</span>
+          </div>
+
+          <div class="flex items-center justify-end gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant">
+            <button data-screen="dismissed" type="button" class="px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Dismiss</button>
+            <button data-screen="approved" type="button" class="px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md" data-design-text-token="label-md">Approve change</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+
+</body>

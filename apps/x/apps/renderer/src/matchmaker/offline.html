@@ -1,0 +1,77 @@
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen w-full flex flex-col" >
+
+    <!-- Shared Cairn Top Bar -->
+    <header class="h-12 border-b border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg flex items-center justify-between gap-gutter-lg shrink-0">
+      <div class="flex items-center gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-sm bg-light-primary text-light-on-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">◈</span>
+          </span>
+          <span class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Cairn</span>
+        </div>
+        <span class="text-light-outline-variant">/</span>
+        <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Local vault · Chicago</span>
+      </div>
+      <nav aria-label="Primary" class="flex items-center gap-gutter-xs">
+        <a data-screen="dashboard" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Dashboard</a>
+        <a data-screen="compare" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Compare</a>
+        <a data-screen="profile" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Profile &amp; Preferences</a>
+        <a data-screen="intake" href="#" aria-current="page" class="px-gutter-md py-1 rounded bg-light-secondary-container text-light-on-secondary-container font-label text-label-md" data-design-text-token="label-md">Intake</a>
+      </nav>
+      <div class="flex items-center gap-gutter-sm">
+        <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">▣</span>
+          Stays on this device
+        </span>
+        <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-sm bg-unknown-container text-on-unknown-container border border-dashed border-unknown font-mono text-mono-sm" data-design-text-token="mono-sm">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">☁</span>
+          Local model: Offline
+        </span>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-6xl w-full mx-auto p-gutter-xl flex flex-col gap-gutter-lg">
+      <!-- Offline Status Banner -->
+      <section class="rounded-md border border-dashed border-unknown bg-unknown-container p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md text-on-unknown-container">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">☁</span>
+          <div>
+            <h1 class="font-title text-title-md" data-design-text-token="title-md">Offline - input saved</h1>
+            <p class="font-body text-body-sm" data-design-text-token="body-sm">Elena Novak&#39;s profile text is preserved in your local vault. No score or evaluation is shown until the local model runs.</p>
+          </div>
+        </div>
+        <button data-action="retry"  type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md" data-design-text-token="label-md">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">↻</span>
+          Retry analysis
+        </button>
+      </section>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg">
+        <!-- Left: Elena Novak's Input Preserved -->
+        <section class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h2 class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Preserved input — Elena Novak</h2>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Saved locally · 18:42</span>
+          </div>
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md font-mono text-mono-sm text-light-on-surface" data-design-text-token="mono-sm">
+            Elena Novak · Chicago, IL · Industrial designer. Loves Lake Michigan dawn swims, woodworking, and dry comedy. Non-smoker.
+          </div>
+        </section>
+
+        <!-- Right: Awaiting Analysis (No Score Shown) -->
+        <section class="rounded-md border border-dashed border-light-outline-variant bg-light-surface-container-low p-gutter-lg flex flex-col items-start justify-center gap-gutter-sm">
+          <div class="flex items-center gap-gutter-xs text-light-on-surface-variant">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">◷</span>
+            <h2 class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Awaiting analysis</h2>
+          </div>
+          <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">
+            Fact extraction and criteria scoring require the local inference model. Click &#34;Retry analysis&#34; once your local model runtime is active.
+          </p>
+        </section>
+      </div>
+    </main>
+  </div>
+
+
+</body>

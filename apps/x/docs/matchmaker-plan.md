@@ -1,0 +1,35 @@
+# Matchmaker implementation plan
+
+Build a local-first work surface in Rowboat's Electron app that helps one person decide which candidate profiles to review next. A compatibility score measures fit against that person's stated criteria, not mutual interest or predicted chemistry. Reviewing a candidate and changing the criteria are separate decisions.
+
+## Implementation order
+
+The Electron main window opens directly to the Cairn ranked dashboard, with no FinGage navigation or business screens. Use **Demo screen** to explore the eleven linked scenarios, including the interactive ten-candidate workspace. These local design examples have no model, import, or persistence connection. Switching scenarios loads a fresh example. The steps below describe the intended product.
+
+1. **Build the Preference Engine.** Keep **Your Profile** (facts about you) separate from **Preferences** (what you seek). Record deal-breakers, weighted preferences, and areas of flexibility explicitly. A profile fact does not become a partner requirement by default. Save proposals separately from approved versions so all three agents use the same criteria until you approve a change.
+2. **Define the shared candidate store.** Keep the original profile and its source, extracted facts with supporting excerpts, corrections, and unanswered questions. Save each scored assessment with its candidate evidence revision and approved preference version. Store review decisions and optional feedback separately so rescoring cannot undo a pass.
+3. **Build three agents on the Rowboat runtime.** Use local Gemma through Ollama for interpretation, not score generation. Give each agent a distinct responsibility:
+   - **Preference Analyst:** clarify your ideal partner model and propose specific criteria changes for approval.
+   - **Candidate Analyst:** turn candidate material into a structured assessment of alignment, possible friction, and missing information. Cite evidence; do not infer an answer from silence.
+   - **Matchmaking Strategist:** use Compatibility Engine results to compare candidates, explain who merits attention next, and revisit assessments when evidence or approved criteria change.
+4. **Create the Matchmaker work surface.** Start in the desktop app with profile and preference editors, manual candidate entry, and a candidate detail view where you can inspect and correct evidence. If Ollama is unavailable, preserve the input locally and offer a retry rather than presenting an empty assessment as complete.
+5. **Integrate intake from both platforms.** Confirm each platform's permitted access methods before building its adapter. Map permitted imports into the same candidate schema as manual entry and retain their source. Where automated access is not permitted, keep user-provided input as the intake path. Automated outreach is out of scope.
+6. **Connect ranking, comparison, and feedback.** The Compatibility Engine checks deal-breakers first: a contradiction is a mismatch; missing evidence needs clarification. Rank eligible candidates against weighted preferences and display evidence coverage alongside the score. The dashboard should show why one candidate ranks above another and support Shortlist, Pass, and Revisit. Reuse stored facts when only preferences change.
+
+## Feedback loop: passing on a 92/100 match
+
+Save the pass immediately. Offer an optional prompt: **“This profile ranked highly on your current criteria. What did the assessment miss?”** The answer determines what happens next:
+
+| Feedback | Action | Effect on rankings |
+| --- | --- | --- |
+| “I just wasn't interested.” | Keep a private note on this review. | No change to anyone's score. |
+| “It misread their location.” | Show the source excerpt and let the user correct the candidate fact. | Reassess that candidate only. |
+| “Living nearby matters more than I thought.” | Preview the proposed weight change and which candidates would move. The user can edit, approve, or dismiss it. | Only approval creates a new preference version and updates saved rankings. |
+
+Keep the original assessment available to explain why the candidate scored 92 at the time. Neither a new score nor repeated passes should silently change criteria or reopen a review decision.
+
+## First end-to-end acceptance test
+
+Use one profile, one deal-breaker, two weighted preferences, and three manually entered candidates. One candidate satisfies the deal-breaker, one contradicts it, and one provides no evidence either way. Verify they appear as eligible, mismatch, and needs clarification, respectively. Trace the eligible candidate's assessment to its source excerpt.
+
+Pass on the eligible candidate and verify the scores and approved criteria do not change. Preview and dismiss a proposed weight change; verify nothing changes. Then approve a weight change and verify the new assessment explains the score difference without rerunning extraction. Restart the app and confirm the pass, the original assessment, and the new preference version are still available.

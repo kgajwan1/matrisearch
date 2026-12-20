@@ -1,0 +1,146 @@
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen w-full flex flex-col" >
+
+    <!-- Shared Cairn Top Bar -->
+    <header class="h-12 border-b border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg flex items-center justify-between gap-gutter-lg shrink-0">
+      <div class="flex items-center gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-sm bg-light-primary text-light-on-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">◈</span>
+          </span>
+          <span class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Cairn</span>
+        </div>
+        <span class="text-light-outline-variant">/</span>
+        <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Local vault · Chicago</span>
+      </div>
+      <nav aria-label="Primary" class="flex items-center gap-gutter-xs">
+        <a data-screen="dashboard" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Dashboard</a>
+        <a data-screen="compare" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Compare</a>
+        <a data-screen="profile" href="#" aria-current="page" class="px-gutter-md py-1 rounded bg-light-secondary-container text-light-on-secondary-container font-label text-label-md" data-design-text-token="label-md">Profile &amp; Preferences</a>
+        <a data-screen="intake" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Intake</a>
+      </nav>
+      <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">
+        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">▣</span>
+        Stays on this device
+      </span>
+    </header>
+
+    <main class="flex-1 max-w-5xl w-full mx-auto p-gutter-xl flex flex-col gap-gutter-xl">
+      <!-- About me (Separate from What I'm looking for) -->
+      <section aria-label="About me" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h1 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">About me</h1>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Local user profile</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-md pt-gutter-xs">
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md">
+            <div class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Location</div>
+            <div class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Chicago, IL</div>
+          </div>
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md">
+            <div class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Active criteria</div>
+            <div class="font-title text-title-sm text-light-on-surface tabular-nums" data-design-text-token="title-sm">10 criteria</div>
+          </div>
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md">
+            <div class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Storage</div>
+            <div class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Encrypted local SQLite</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- What I'm looking for (Grouped by level) -->
+      <section aria-label="What I&#39;m looking for" class="flex flex-col gap-gutter-lg">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">What I&#39;m looking for</h2>
+          <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Approved criteria are solid; proposed edits are dashed until approved</span>
+        </div>
+
+        <!-- Deal-breakers -->
+        <div class="flex flex-col gap-gutter-xs">
+          <h3 class="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-design-text-token="label-sm">Deal-breakers</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Non-smoker</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-error-container text-light-on-error-container font-label text-label-sm" data-design-text-token="label-sm">Deal-breaker</span>
+            </div>
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Wants children</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-error-container text-light-on-error-container font-label text-label-sm" data-design-text-token="label-sm">Deal-breaker</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- High / Medium / Low -->
+        <div class="flex flex-col gap-gutter-xs">
+          <h3 class="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-design-text-token="label-sm">High · Medium · Low</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm" data-design-text-token="title-sm">Shared values</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm" data-design-text-token="label-sm">High</span>
+            </div>
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm" data-design-text-token="title-sm">Emotional intelligence</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm" data-design-text-token="label-sm">High</span>
+            </div>
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm" data-design-text-token="title-sm">Humor</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Medium</span>
+            </div>
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm" data-design-text-token="title-sm">Outdoor lifestyle</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Medium</span>
+            </div>
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm" data-design-text-token="title-sm">Career drive</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Medium</span>
+            </div>
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm" data-design-text-token="title-sm">Age range 29-37</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Low</span>
+            </div>
+            <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between">
+              <span class="font-title text-title-sm" data-design-text-token="title-sm">Education</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Low</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Flexible + Proposed Ghosted Edit -->
+        <div class="flex flex-col gap-gutter-xs">
+          <h3 class="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-design-text-token="label-sm">Flexible</h3>
+          <div class="rounded border border-dashed border-light-primary bg-light-surface-container-low p-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex flex-col gap-0.5">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Living nearby</span>
+                <span class="font-mono text-mono-sm text-light-primary" data-design-text-token="mono-sm">Proposed: Flexible → High</span>
+              </div>
+              <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Origin: from your pass on Maya, Dec 19</span>
+            </div>
+            <div class="flex items-center gap-gutter-xs">
+              <button data-screen="approved" type="button" class="px-gutter-md py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm" data-design-text-token="label-sm">Approve</button>
+              <button data-screen="preview" type="button" class="px-gutter-md py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-sm" data-design-text-token="label-sm">Edit</button>
+              <button data-screen="dismissed" type="button" class="px-gutter-md py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-sm" data-design-text-token="label-sm">Reject</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Reversible Changelog -->
+      <section aria-label="Reversible changelog" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg flex flex-col gap-gutter-sm">
+        <h2 class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Reversible changelog</h2>
+        <div class="divide-y divide-light-outline-variant">
+          <div class="py-gutter-sm flex items-center justify-between">
+            <span class="font-mono text-mono-sm text-light-on-surface" data-design-text-token="mono-sm">Dec 19 · Leila Haddad location User-corrected (Austin → Chicago)</span>
+            <button data-screen="dismissed" type="button" class="font-label text-label-sm text-light-primary hover:underline" data-design-text-token="label-sm">Revert</button>
+          </div>
+          <div class="py-gutter-sm flex items-center justify-between">
+            <span class="font-mono text-mono-sm text-light-on-surface" data-design-text-token="mono-sm">Dec 14 · Wants children set to Deal-breaker</span>
+            <button data-screen="dismissed" type="button" class="font-label text-label-sm text-light-primary hover:underline" data-design-text-token="label-sm">Revert</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+</body>

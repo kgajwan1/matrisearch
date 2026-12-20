@@ -1,0 +1,323 @@
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen w-full flex flex-col" >
+
+    <!-- Shared Cairn Top Bar -->
+    <header class="h-12 border-b border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg flex items-center justify-between gap-gutter-lg shrink-0">
+      <div class="flex items-center gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-sm bg-light-primary text-light-on-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">◈</span>
+          </span>
+          <span class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Cairn</span>
+        </div>
+        <span class="text-light-outline-variant">/</span>
+        <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Local vault · Chicago</span>
+      </div>
+
+      <nav aria-label="Primary" class="flex items-center gap-gutter-xs">
+        <a data-screen="dashboard" href="#" aria-current="page" class="px-gutter-md py-1 rounded bg-light-secondary-container text-light-on-secondary-container font-label text-label-md" data-design-text-token="label-md">Dashboard</a>
+        <a data-screen="compare" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant hover:bg-light-surface-container font-label text-label-md" data-design-text-token="label-md">Compare</a>
+        <a data-screen="profile" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant hover:bg-light-surface-container font-label text-label-md" data-design-text-token="label-md">Profile &amp; Preferences</a>
+        <a data-screen="intake" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant hover:bg-light-surface-container font-label text-label-md" data-design-text-token="label-md">Intake</a>
+      </nav>
+
+      <div class="flex items-center gap-gutter-sm">
+        <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">▣</span>
+          Stays on this device
+        </span>
+        <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">
+          <span class="inline-block w-2 h-2 rounded-full bg-match" aria-hidden="true"></span>
+          Local model: Ready
+        </span>
+      </div>
+    </header>
+
+    <!-- Two-Pane Dashboard -->
+    <div class="flex-1 grid grid-cols-1 md:grid-cols-[minmax(245px,35%)_minmax(0,1fr)] min-h-0">
+
+      <!-- Left Pane: Tiered Candidates -->
+      <aside aria-label="Candidate tiers" class="bg-light-surface border-r border-light-outline-variant p-gutter-md flex flex-col gap-gutter-lg overflow-y-auto">
+        <div class="flex items-center justify-between px-1">
+          <h1 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Candidates</h1>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">10 total · sorted by fit</span>
+        </div>
+
+        <!-- Tier 1: Strong and well-evidenced -->
+        <section class="flex flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-design-text-token="label-sm">Strong and well-evidenced</h2>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">6</span>
+          </div>
+
+          <!-- Maya Chen (Selected) -->
+          <div class="rounded border border-light-primary ring-1 ring-light-primary bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">#1</span>
+                <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Maya Chen, 31 · Austin</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Unreviewed</span>
+            </div>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Shared values, humor, outdoor lifestyle all documented.</p>
+            <div class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">92/100 fit · 8 of 10 criteria documented</div>
+          </div>
+
+          <!-- Ravi Anand -->
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs hover:bg-light-surface-container-low">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">#2</span>
+                <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Ravi Anand, 34 · Denver</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Unreviewed</span>
+            </div>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Strong family &amp; outdoor alignment; Living nearby is Flexible.</p>
+            <div class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">87/100 fit · 9 of 10 criteria documented</div>
+          </div>
+
+          <!-- Daniel Okafor -->
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs hover:bg-light-surface-container-low">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">#3</span>
+                <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Daniel Okafor, 33 · Chicago</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Unreviewed</span>
+            </div>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Local to Chicago; strong Emotional intelligence evidence.</p>
+            <div class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">84/100 fit · 9 of 10 criteria documented</div>
+          </div>
+
+          <!-- Nora Ellis -->
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs hover:bg-light-surface-container-low">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">#4</span>
+                <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Nora Ellis, 30</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Unreviewed</span>
+            </div>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Missing: location, education (both Low/Flexible).</p>
+            <div class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">83/100 fit · 8 of 10 criteria documented</div>
+          </div>
+
+          <!-- Tomas Rivera -->
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs hover:bg-light-surface-container-low">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">#5</span>
+                <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Tomas Rivera, 35 · Evanston</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Unreviewed</span>
+            </div>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Complete record; adjacent to Chicago with zero gaps.</p>
+            <div class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">81/100 fit · 10 of 10 criteria documented</div>
+          </div>
+
+          <!-- Leila Haddad -->
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs hover:bg-light-surface-container-low">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">#6</span>
+                <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Leila Haddad, 32 · Chicago</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">Unreviewed</span>
+            </div>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Location User-corrected (Austin → Chicago).</p>
+            <div class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">77/100 fit · 9 of 10 criteria documented</div>
+          </div>
+        </section>
+
+        <!-- Tier 2: Promising, needs info -->
+        <section class="flex flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-design-text-token="label-sm">Promising, needs info</h2>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">1</span>
+          </div>
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Jin Park, 29 · Chicago</span>
+              <span class="px-1.5 py-0.5 rounded-sm bg-unknown-container text-on-unknown-container border border-dashed border-unknown font-label text-label-sm" data-design-text-token="label-sm">Needs info</span>
+            </div>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">&#34;Wants children&#34; (Deal-breaker) is Unanswered.</p>
+            <div class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">79–91/100 fit · 5 of 10 criteria documented</div>
+          </div>
+        </section>
+
+        <!-- Tier 3: Deal-breaker confirmed (Collapsed) -->
+        <section class="rounded border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-gutter-sm flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">›</span>
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Deal-breaker confirmed</span>
+            <span class="font-body text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">· Hannah Weiss (Not a match)</span>
+          </div>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">1</span>
+        </section>
+
+        <!-- Tier 4: Awaiting analysis -->
+        <section class="flex flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-design-text-token="label-sm">Awaiting analysis</h2>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">1</span>
+          </div>
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Elena Novak</span>
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-label-sm" data-design-text-token="label-sm">
+                <span class="material-symbols-outlined text-[13px]" aria-hidden="true">☁</span>
+                Offline
+              </span>
+            </div>
+            <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Awaiting analysis (local model offline).</p>
+          </div>
+        </section>
+
+        <!-- Tier 5: Passed (Collapsed) -->
+        <section class="rounded border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-gutter-sm flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">›</span>
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Passed</span>
+          </div>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">0</span>
+        </section>
+      </aside>
+
+      <!-- Right Pane: Maya Chen Detail -->
+      <main aria-label="Candidate detail" class="bg-light-surface-container-lowest p-gutter-xl flex flex-col gap-gutter-xl overflow-y-auto">
+        <header class="border-b border-light-outline-variant pb-gutter-lg flex flex-wrap items-start justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <h2 class="font-headline text-display-sm text-light-on-surface" data-design-text-token="display-sm">Maya Chen, 31</h2>
+            <div class="flex items-center gap-gutter-sm text-light-on-surface-variant">
+              <span class="font-body text-body-md" data-design-text-token="body-md">Austin</span>
+              <span class="text-light-outline-variant">·</span>
+              <span class="font-mono text-mono-md text-light-on-surface tabular-nums" data-design-text-token="mono-md">92/100 fit · 8 of 10 criteria documented</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm">
+            <button data-screen="correction" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">✎</span>
+              <span data-design-text-token="label-md">Correct fact</span>
+            </button>
+            <div class="h-5 w-px bg-light-outline-variant"></div>
+            <button disabled title="Illustrative control in this exported scenario"  type="button" class="px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md" data-design-text-token="label-md">Shortlist</button>
+            <button data-screen="feedback" type="button" class="px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md" data-design-text-token="label-md">Pass</button>
+            <button disabled title="Illustrative control in this exported scenario"  type="button" class="px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md" data-design-text-token="label-md">Revisit</button>
+          </div>
+        </header>
+
+        <!-- Matchmaking Strategist -->
+        <section class="rounded-md border border-light-outline-variant bg-light-surface-container-low p-gutter-lg flex flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">⇄</span>
+              <h3 class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Matchmaking Strategist</h3>
+            </div>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Comparison</span>
+          </div>
+          <p class="font-body text-body-md text-light-on-surface" data-design-text-token="body-md">
+            Highest alignment across High and Medium criteria. Shared values, humor, and outdoor lifestyle are all documented; Austin location carries minimal weight while Living nearby is Flexible.
+          </p>
+        </section>
+
+        <!-- Candidate Analyst Findings -->
+        <section class="flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">☑</span>
+              <h3 class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Candidate Analyst</h3>
+            </div>
+            <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Each finding links to a local source excerpt</span>
+          </div>
+
+          <div class="rounded-md border border-light-outline-variant overflow-hidden">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+                <tr>
+                  <th class="px-gutter-sm py-gutter-sm font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Criterion</th>
+                  <th class="px-gutter-sm py-gutter-sm font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Level</th>
+                  <th class="px-gutter-sm py-gutter-sm font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Assessment</th>
+                  <th class="px-gutter-sm py-gutter-sm font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Citation</th>
+                  <th class="px-gutter-sm py-gutter-sm font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Provenance</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline-variant">
+                <tr>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Non-smoker</td>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Deal-breaker</td>
+                  <td class="px-gutter-sm py-gutter-sm"><span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-match-container text-on-match-container border border-match font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">✓</span>Match</span></td>
+                  <td class="px-gutter-sm py-gutter-sm"><a href="#ex-b" class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:border-light-primary" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">❝</span>Platform B · Basics</a></td>
+                  <td class="px-gutter-sm py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Extracted</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Wants children</td>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Deal-breaker</td>
+                  <td class="px-gutter-sm py-gutter-sm"><span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-match-container text-on-match-container border border-match font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">✓</span>Match</span></td>
+                  <td class="px-gutter-sm py-gutter-sm"><a href="#ex-p" class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:border-light-primary" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">❝</span>&#34;ready to build a family&#34;</a></td>
+                  <td class="px-gutter-sm py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Extracted</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Shared values</td>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">High</td>
+                  <td class="px-gutter-sm py-gutter-sm"><span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-match-container text-on-match-container border border-match font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">✓</span>Match</span></td>
+                  <td class="px-gutter-sm py-gutter-sm"><a href="#ex-p" class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:border-light-primary" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">❝</span>Platform A · Prompts</a></td>
+                  <td class="px-gutter-sm py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Agent-inferred</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Humor</td>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Medium</td>
+                  <td class="px-gutter-sm py-gutter-sm"><span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-match-container text-on-match-container border border-match font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">✓</span>Match</span></td>
+                  <td class="px-gutter-sm py-gutter-sm"><a href="#ex-p" class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:border-light-primary" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">❝</span>&#34;Dry humor appreciated&#34;</a></td>
+                  <td class="px-gutter-sm py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Extracted</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Outdoor lifestyle</td>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Medium</td>
+                  <td class="px-gutter-sm py-gutter-sm"><span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-match-container text-on-match-container border border-match font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">✓</span>Match</span></td>
+                  <td class="px-gutter-sm py-gutter-sm"><a href="#ex-bio" class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:border-light-primary" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">❝</span>&#34;trail running around Barton Creek&#34;</a></td>
+                  <td class="px-gutter-sm py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Extracted</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Career drive</td>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Medium</td>
+                  <td class="px-gutter-sm py-gutter-sm"><span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-unknown-container text-on-unknown-container border border-dashed border-unknown font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">?</span>Not enough evidence</span></td>
+                  <td class="px-gutter-sm py-gutter-sm font-body text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Role noted, trajectory unstated</td>
+                  <td class="px-gutter-sm py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Extracted</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Living nearby</td>
+                  <td class="px-gutter-sm py-gutter-sm font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Flexible</td>
+                  <td class="px-gutter-sm py-gutter-sm"><span class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-match-container text-on-match-container border border-match font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">✓</span>Match</span></td>
+                  <td class="px-gutter-sm py-gutter-sm"><a href="#ex-b" class="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:border-light-primary" data-design-text-token="label-sm"><span class="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">❝</span>Austin, TX</a></td>
+                  <td class="px-gutter-sm py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Extracted</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Source Excerpts -->
+        <section class="flex flex-col gap-gutter-sm">
+          <h3 class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Source excerpts (Local vault)</h3>
+          <div class="grid grid-cols-1 gap-gutter-sm">
+            <article id="ex-bio" class="rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md">
+              <div class="font-mono text-mono-sm text-light-on-surface-variant mb-1" data-design-text-token="mono-sm">Platform A · Bio</div>
+              <p class="font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">Product researcher in Austin. Spend most weekends trail running around Barton Creek or cooking big Sunday dinners for friends.</p>
+            </article>
+            <article id="ex-p" class="rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md">
+              <div class="font-mono text-mono-sm text-light-on-surface-variant mb-1" data-design-text-token="mono-sm">Platform A · Prompts</div>
+              <p class="font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">Looking for someone curious, kind under pressure, and ready to build a family in the next few years. Dry humor appreciated.</p>
+            </article>
+            <article id="ex-b" class="rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md">
+              <div class="font-mono text-mono-sm text-light-on-surface-variant mb-1" data-design-text-token="mono-sm">Platform B · Basics</div>
+              <p class="font-body text-body-sm text-light-on-surface" data-design-text-token="body-sm">31 · Austin, TX · Non-smoker · Wants children · M.S. Human-Computer Interaction.</p>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+
+</body>

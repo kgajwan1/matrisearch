@@ -1,11 +1,10 @@
-import { ipc, rowboatHost } from '@x/shared';
+import { ipc } from '@x/shared';
 type InvokeChannels = ipc.InvokeChannels;
 type SendChannels = ipc.SendChannels;
 type IPCChannels = ipc.IPCChannels;
 
 declare global {
   interface Window {
-    rowboat: rowboatHost.RowboatApi;
     ipc: {
       /**
        * Invoke a channel that expects a response (request/response pattern)

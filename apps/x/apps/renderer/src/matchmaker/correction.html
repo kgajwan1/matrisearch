@@ -1,0 +1,108 @@
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen w-full flex flex-col" >
+
+    <!-- Shared Cairn Top Bar -->
+    <header class="h-12 border-b border-light-outline-variant bg-light-surface-container-lowest px-gutter-lg flex items-center justify-between gap-gutter-lg shrink-0">
+      <div class="flex items-center gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-sm bg-light-primary text-light-on-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">◈</span>
+          </span>
+          <span class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Cairn</span>
+        </div>
+        <span class="text-light-outline-variant">/</span>
+        <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Local vault · Chicago</span>
+      </div>
+      <nav aria-label="Primary" class="flex items-center gap-gutter-xs">
+        <a data-screen="dashboard" href="#" aria-current="page" class="px-gutter-md py-1 rounded bg-light-secondary-container text-light-on-secondary-container font-label text-label-md" data-design-text-token="label-md">Dashboard</a>
+        <a data-screen="compare" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Compare</a>
+        <a data-screen="profile" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Profile &amp; Preferences</a>
+        <a data-screen="intake" href="#" class="px-gutter-md py-1 rounded text-light-on-surface-variant font-label text-label-md" data-design-text-token="label-md">Intake</a>
+      </nav>
+      <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">
+        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">▣</span>
+        Stays on this device
+      </span>
+    </header>
+
+    <div class="flex-1 grid grid-cols-1 md:grid-cols-[minmax(245px,35%)_minmax(0,1fr)] min-h-0">
+      <!-- Left Pane -->
+      <aside aria-label="Candidate tiers" class="bg-light-surface border-r border-light-outline-variant p-gutter-md flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between px-1">
+          <h1 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Candidates</h1>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">10 total</span>
+        </div>
+        <div class="rounded border border-light-primary ring-1 ring-light-primary bg-light-surface-container-lowest p-gutter-md flex flex-col gap-gutter-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Leila Haddad, 32 · Chicago</span>
+            <span class="px-1.5 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm" data-design-text-token="label-sm">Editing fact</span>
+          </div>
+          <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Location updated: Austin → Chicago.</p>
+          <div class="font-mono text-mono-sm text-light-on-surface tabular-nums" data-design-text-token="mono-sm">77/100 fit · 9 of 10 criteria documented</div>
+        </div>
+      </aside>
+
+      <!-- Right Pane: Fact Correction Flow -->
+      <main aria-label="Fact correction" class="bg-light-surface-container-lowest p-gutter-xl flex flex-col gap-gutter-xl">
+        <header class="border-b border-light-outline-variant pb-gutter-lg flex items-center justify-between">
+          <div>
+            <h2 class="font-headline text-display-sm text-light-on-surface" data-design-text-token="display-sm">Leila Haddad, 32</h2>
+            <p class="font-mono text-mono-md text-light-on-surface-variant tabular-nums" data-design-text-token="mono-md">Chicago (User-corrected) · 77/100 fit · 9 of 10 criteria documented</p>
+          </div>
+        </header>
+
+        <section class="rounded-md border border-light-outline-variant bg-light-surface-container-low p-gutter-lg flex flex-col gap-gutter-lg">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">✎</span>
+              <h3 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">A profile fact is wrong — Correct fact</h3>
+            </div>
+            <span class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container border border-light-outline-variant font-mono text-mono-sm text-light-on-surface" data-design-text-token="mono-sm">Provenance: User-corrected</span>
+          </div>
+
+          <!-- Step 1: Pick which fact -->
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="fact-select" class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">1. Select fact to correct</label>
+            <select id="fact-select" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface">
+              <option selected>Location — Extracted: &#34;Austin, TX&#34; (Platform B stale header)</option>
+              <option>Humor — Not enough evidence</option>
+              <option>Education — Extracted: &#34;B.S. Biochemistry&#34;</option>
+            </select>
+          </div>
+
+          <!-- Step 2: Edit value -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Original extracted value</span>
+              <div class="rounded border border-light-outline-variant bg-light-surface-container px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface-variant line-through" data-design-text-token="mono-md">Austin, TX</div>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="fact-new" class="font-label text-label-sm text-light-on-surface" data-design-text-token="label-sm">2. Corrected value</label>
+              <input id="fact-new" type="text" value="Chicago, IL (Hyde Park)" class="rounded border border-light-primary bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface">
+            </div>
+          </div>
+
+          <!-- Step 3: Live Re-score & Delta -->
+          <div class="rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex flex-col gap-0.5">
+              <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">3. Projected re-score (if Living nearby is High)</span>
+              <div class="flex items-center gap-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums" data-design-text-token="mono-md">
+                <span>77/100</span>
+                <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">→</span>
+                <span class="font-medium text-match">84/100 fit · 9 of 10 criteria documented</span>
+              </div>
+            </div>
+            <span class="px-gutter-sm py-1 rounded-sm bg-match-container text-on-match-container border border-match font-mono text-mono-md tabular-nums" data-design-text-token="mono-md">+7 pts</span>
+          </div>
+
+          <div class="flex items-center justify-end gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant">
+            <button data-screen="feedback" type="button" class="px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Cancel</button>
+            <button data-action="correct"  type="button" class="px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md" data-design-text-token="label-md">Save User-corrected fact</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+
+</body>
