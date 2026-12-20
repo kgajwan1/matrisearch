@@ -4,30 +4,6 @@ import { ipcMain, BrowserWindow, shell, dialog, systemPreferences, desktopCaptur
 import { ipc } from '@x/shared';
 import path from 'node:path';
 import os from 'node:os';
-import { createHash, randomUUID } from 'node:crypto';
-import {
-  isFinGageDatabaseConfigured,
-  listFinGageBusinesses,
-  createFinGageBusiness,
-  loadFinGageBusinessSnapshot,
-  readFinGageBusinessSnapshot,
-  commitFinGageInventoryMovement,
-  mutateFinGageBusinessRecords,
-  saveFinGageBusinessSnapshot,
-  loadFinGageAvailability,
-  configureFinGageAvailabilityLocation,
-  mutateFinGageAvailabilityCommitment,
-  readFinGageInventoryAvailability,
-} from './fingage-database.js';
-import { applyFinGageInventoryMovement } from './fingage-inventory.js';
-import { applyFinGageAvailabilityMutation, readFinGageAvailability } from './fingage-availability.js';
-import { synthesizeFinGageSpeech, transcribeFinGageAudio } from './fingage-voice.js';
-import { createFinGageSupportService, createFinGageSupportAvailabilityHandler, createFinGageSupportBusinessContextHandler } from './fingage-support.js';
-import { createFinGageKnowledgeService, createFinGageSupportKnowledgeHandler } from './fingage-knowledge.js';
-import { getKnowledgeIndex } from '@x/core/dist/knowledge/knowledge_index.js';
-import { getConnectionStatus as getNativeGmailConnectionStatus } from '@x/core/dist/knowledge/sync_gmail.js';
-import { applyFinGageBusinessMutations } from './fingage-records.js';
-import { fingageExport } from '@x/shared';
 import {
   connectProvider,
   disconnectProvider,
@@ -177,7 +153,6 @@ import { versionHistory, voice } from '@x/core';
 import { classifySchedule, processRowboatInstruction } from '@x/core/dist/knowledge/inline_tasks.js';
 import { editSlide, generateDeckOutline, generateSlide } from '@x/core/dist/knowledge/deck_outline.js';
 import { getBillingInfo } from '@x/core/dist/billing/billing.js';
-import { setFinGageAvailabilityReader, setFinGageBusinessContextReader, setFinGageKnowledgeReader } from '@x/core/dist/runtime/tools/catalog.js';
 import { claimReferralCode, getCreditsState, maybeActivateCredit, subscribeCreditActivations } from '@x/core/dist/billing/credits.js';
 import { summarizeMeeting } from '@x/core/dist/knowledge/summarize_meeting.js';
 import { getAccessToken } from '@x/core/dist/auth/tokens.js';
@@ -850,144 +825,6 @@ export function stopServicesWatcher(): void {
 // renderer reload doesn't re-show the "updated to vX" card.
 let updateNoticeConsumed = false;
 
-const DEFAULT_FINGAGE_BUSINESS_ID = 'default';
-const fingageInventoryPath = () => path.join(app.getPath('userData'), 'fingage-inventory.json');
-const fingageLegacyBusinessPath = () => path.join(app.getPath('userData'), 'fingage-business.json');
-const fingageBusinessDirectory = () => path.join(app.getPath('userData'), 'fingage-business');
-let fingageOwnerId: string | null = null;
-let fingageLocalWriteQueue = Promise.resolve();
-
-function serializeFinGageLocalWrite<T>(operation: () => Promise<T>): Promise<T> {
-  const result = fingageLocalWriteQueue.then(operation);
-  fingageLocalWriteQueue = result.then(() => undefined, () => undefined);
-  return result;
-}
-
-async function resolveFinGageOwnerId(): Promise<string> {
-  if (fingageOwnerId) return fingageOwnerId;
-  try {
-    const billing = await getBillingInfo();
-    if (billing.userId) {
-      fingageOwnerId = billing.userId;
-      return fingageOwnerId;
-    }
-  } catch {
-    // Signed-out and offline use share the isolated local scope.
-  }
-  return 'local';
-}
-
-type FinGageBusinessRegistry = {
-  activeBusinessId: string;
-  businesses: Array<{ id: string; name: string }>;
-};
-
-function fingageBusinessRegistryPath(ownerId: string): string {
-  const ownerHash = createHash('sha256').update(ownerId).digest('hex');
-  return path.join(fingageBusinessDirectory(), `registry-${ownerHash}.json`);
-}
-
-async function readFinGageBusinessRegistry(ownerId: string): Promise<FinGageBusinessRegistry> {
-  try {
-    const registry = JSON.parse(await fs.readFile(fingageBusinessRegistryPath(ownerId), 'utf8')) as FinGageBusinessRegistry;
-    const parsed = ipc.ipcSchemas['fingage:businessList'].res.parse(registry);
-    return parsed;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return { activeBusinessId: 'default', businesses: [{ id: 'default', name: 'My Business' }] };
-  }
-}
-
-async function writeFinGageBusinessRegistry(ownerId: string, registry: FinGageBusinessRegistry): Promise<void> {
-  await serializeFinGageLocalWrite(async () => {
-    const filePath = fingageBusinessRegistryPath(ownerId);
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    const temporaryPath = `${filePath}.tmp`;
-    await fs.writeFile(temporaryPath, JSON.stringify(registry, null, 2), 'utf8');
-    await fs.rename(temporaryPath, filePath);
-  });
-}
-
-async function fingageBusinessPath(requestedBusinessId?: string): Promise<{ filePath: string; ownerId: string; businessId: string }> {
-  const ownerId = await resolveFinGageOwnerId();
-  const registry = await readFinGageBusinessRegistry(ownerId);
-  const businessId = requestedBusinessId ?? registry.activeBusinessId;
-  const availableBusinesses = isFinGageDatabaseConfigured()
-    ? await listFinGageBusinesses(ownerId)
-    : registry.businesses;
-  if (!availableBusinesses.some((business) => business.id === businessId)) {
-    throw new Error('The selected business is not available for this account.');
-  }
-  const scopeHash = createHash('sha256').update(`${ownerId}:${businessId}`).digest('hex');
-  const directory = fingageBusinessDirectory();
-  await fs.mkdir(directory, { recursive: true });
-  return { filePath: path.join(directory, `${scopeHash}.json`), ownerId, businessId };
-}
-
-type FinGageAvailability = IPCChannels['fingage:availabilityLoad']['res'];
-
-async function loadLocalFinGageAvailability(filePath: string): Promise<FinGageAvailability> {
-  try {
-    const raw = JSON.parse(await fs.readFile(`${filePath}.availability.json`, 'utf8'));
-    return ipc.ipcSchemas['fingage:availabilityLoad'].res.parse(raw);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { location: null, commitments: [] };
-    throw error;
-  }
-}
-
-async function saveLocalFinGageAvailability(filePath: string, availability: FinGageAvailability): Promise<void> {
-  const temporaryPath = `${filePath}.availability.tmp`;
-  await fs.writeFile(temporaryPath, JSON.stringify(availability, null, 2), 'utf8');
-  await fs.rename(temporaryPath, `${filePath}.availability.json`);
-}
-
-async function loadLocalFinGageSnapshot(filePath: string): Promise<NonNullable<IPCChannels['fingage:businessLoad']['res']['snapshot']>> {
-  const snapshot = ipc.ipcSchemas['fingage:businessLoad'].res.shape.snapshot.unwrap().parse(
-    JSON.parse(await fs.readFile(filePath, 'utf8')),
-  );
-  if (!snapshot) throw new Error('FinGage business data is not available.');
-  return snapshot;
-}
-
-const fingageSupport = createFinGageSupportService({
-  resolveOwnerId: resolveFinGageOwnerId,
-  resolveBusinessPath: fingageBusinessPath,
-  isDatabaseConfigured: isFinGageDatabaseConfigured,
-  loadBusinessSnapshot: readFinGageBusinessSnapshot,
-  loadAvailability: loadFinGageAvailability,
-  readInventoryAvailability: readFinGageInventoryAvailability,
-  loadLocalSnapshot: loadLocalFinGageSnapshot,
-  loadLocalAvailability: loadLocalFinGageAvailability,
-});
-setFinGageAvailabilityReader(fingageSupport.readAvailability);
-setFinGageBusinessContextReader(fingageSupport.readBusinessContext);
-export const readFinGageSupportAvailability = createFinGageSupportAvailabilityHandler(fingageSupport.readAvailability);
-export const readFinGageSupportBusinessContext = createFinGageSupportBusinessContextHandler(fingageSupport.readBusinessContext);
-const fingageKnowledge = createFinGageKnowledgeService({
-  knowledgeDirectory: path.join(WorkDir, 'knowledge'),
-  getIndex: getKnowledgeIndex,
-  authorizeSession: fingageSupport.authorizeSession,
-  resolveAccountEmail: async () => {
-    const status = await getNativeGmailConnectionStatus();
-    if (status.error) throw new Error(status.error);
-    if (!status.connected || !status.hasRequiredScope) return null;
-    if (!status.email) throw new Error('The current Gmail address could not be verified. Reopen Support after authorization is restored.');
-    return status.email;
-  },
-});
-setFinGageKnowledgeReader(fingageKnowledge.read);
-export const readFinGageSupportKnowledge = createFinGageSupportKnowledgeHandler(fingageKnowledge.read);
-
-async function migrateLegacyFinGageBusinessSnapshot(filePath: string, ownerId: string): Promise<void> {
-  if (ownerId !== 'local') return;
-  try {
-    await fs.rename(fingageLegacyBusinessPath(), filePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-}
-
 /**
  * Register all IPC handlers
  * Add new handlers here as you add channels to IPCChannels
@@ -1008,240 +845,6 @@ export function setupIpcHandlers() {
   void warmSentContacts();
 
   registerIpcHandlers({
-    'fingage:businessList': async () => {
-      const ownerId = await resolveFinGageOwnerId();
-      const registry = await readFinGageBusinessRegistry(ownerId);
-      const businesses = isFinGageDatabaseConfigured()
-        ? await listFinGageBusinesses(ownerId)
-        : registry.businesses;
-      const activeBusinessId = businesses.some((business) => business.id === registry.activeBusinessId)
-        ? registry.activeBusinessId
-        : businesses[0]?.id ?? 'default';
-      await writeFinGageBusinessRegistry(ownerId, { activeBusinessId, businesses });
-      return { activeBusinessId, businesses };
-    },
-    'fingage:businessCreate': async (_event, { name }) => {
-      const ownerId = await resolveFinGageOwnerId();
-      const registry = await readFinGageBusinessRegistry(ownerId);
-      const business = isFinGageDatabaseConfigured()
-        ? await createFinGageBusiness(ownerId, name)
-        : { id: randomUUID(), name: name.trim() };
-      await writeFinGageBusinessRegistry(ownerId, {
-        activeBusinessId: business.id,
-        businesses: [...registry.businesses.filter((entry) => entry.id !== business.id), business],
-      });
-      return business;
-    },
-    'fingage:businessActivate': async (_event, { businessId }) => {
-      const ownerId = await resolveFinGageOwnerId();
-      const registry = await readFinGageBusinessRegistry(ownerId);
-      const businesses = isFinGageDatabaseConfigured()
-        ? await listFinGageBusinesses(ownerId)
-        : registry.businesses;
-      if (!businesses.some((business) => business.id === businessId)) {
-        throw new Error('The selected business is not available for this account.');
-      }
-      await writeFinGageBusinessRegistry(ownerId, { activeBusinessId: businessId, businesses });
-      return { success: true };
-    },
-    'fingage:businessLoad': async (_event, { businessId }) => {
-      const { filePath, ownerId } = await fingageBusinessPath(businessId);
-      if (isFinGageDatabaseConfigured()) {
-        let snapshot = await loadFinGageBusinessSnapshot(ownerId, businessId);
-        if (!snapshot) {
-          try {
-            snapshot = JSON.parse(await fs.readFile(filePath, 'utf8'));
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-            await migrateLegacyFinGageBusinessSnapshot(filePath, ownerId);
-            try {
-              snapshot = JSON.parse(await fs.readFile(filePath, 'utf8'));
-            } catch (migrationError) {
-              if ((migrationError as NodeJS.ErrnoException).code !== 'ENOENT') throw migrationError;
-            }
-          }
-          if (snapshot) {
-            snapshot = ipc.ipcSchemas['fingage:businessLoad'].res.shape.snapshot.unwrap().parse(snapshot);
-            await saveFinGageBusinessSnapshot(ownerId, snapshot, businessId);
-            snapshot = await loadFinGageBusinessSnapshot(ownerId, businessId);
-          }
-        }
-        return {
-          snapshot: ipc.ipcSchemas['fingage:businessLoad'].res.shape.snapshot.parse(snapshot),
-          storage: 'postgres' as const,
-        };
-      }
-
-      try {
-        return {
-          snapshot: JSON.parse(await fs.readFile(filePath, 'utf8')),
-          storage: 'local' as const,
-        };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        await migrateLegacyFinGageBusinessSnapshot(filePath, ownerId);
-        try {
-          return {
-            snapshot: JSON.parse(await fs.readFile(filePath, 'utf8')),
-            storage: 'local' as const,
-          };
-        } catch (migrationError) {
-          if ((migrationError as NodeJS.ErrnoException).code === 'ENOENT') return { snapshot: null, storage: 'local' as const };
-          throw migrationError;
-        }
-      }
-    },
-    'fingage:businessMutate': async (_event, args) => {
-      const { filePath, ownerId, businessId } = await fingageBusinessPath(args.businessId);
-      if (isFinGageDatabaseConfigured()) {
-        await mutateFinGageBusinessRecords(ownerId, businessId, args.mutations);
-      } else {
-        await serializeFinGageLocalWrite(async () => {
-          let snapshot: NonNullable<IPCChannels['fingage:businessLoad']['res']['snapshot']>;
-          try {
-            snapshot = ipc.ipcSchemas['fingage:businessLoad'].res.shape.snapshot.unwrap().parse(
-              JSON.parse(await fs.readFile(filePath, 'utf8')),
-            );
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-            snapshot = {
-              inventoryItems: [], inventoryMovements: [], lowStockActions: [], restockOrders: [],
-              invoices: [], bills: [], employees: [], deadlines: [],
-            } as unknown as NonNullable<IPCChannels['fingage:businessLoad']['res']['snapshot']>;
-          }
-          const updatedSnapshot = applyFinGageBusinessMutations(snapshot, args.mutations);
-          const temporaryPath = `${filePath}.tmp`;
-          await fs.writeFile(temporaryPath, JSON.stringify(updatedSnapshot, null, 2), 'utf8');
-          await fs.rename(temporaryPath, filePath);
-        });
-      }
-
-      const profileMutation = args.mutations.filter((mutation) => mutation.entity === 'profile').at(-1);
-      if (profileMutation) {
-        const businessName = profileMutation.record.businessName;
-        const registry = await readFinGageBusinessRegistry(ownerId);
-        await writeFinGageBusinessRegistry(ownerId, {
-          ...registry,
-          businesses: registry.businesses.map((business) => business.id === businessId
-            ? { ...business, name: businessName }
-            : business),
-        });
-      }
-      return { success: true };
-    },
-    'fingage:supportContextSet': async (_event, { sessionId, businessId, accountEmail }) => {
-      await fingageSupport.setContext(sessionId, businessId, accountEmail);
-      return { success: true };
-    },
-    'fingage:knowledgeList': async (_event, { sessionId, query, offset }) => fingageKnowledge.list(sessionId, query, offset),
-    'fingage:knowledgePreview': async (_event, { sessionId, sourceRef }) => fingageKnowledge.preview(sessionId, sourceRef),
-    'fingage:knowledgeShare': async (_event, { sessionId, previewId }) => fingageKnowledge.share(sessionId, previewId),
-    'fingage:knowledgeRevoke': async (_event, { sessionId, sourceRef }) => fingageKnowledge.revoke(sessionId, sourceRef),
-    'fingage:availabilityLoad': async (_event, { businessId }) => {
-      const { filePath, ownerId } = await fingageBusinessPath(businessId);
-      if (isFinGageDatabaseConfigured()) return loadFinGageAvailability(ownerId, businessId);
-      return loadLocalFinGageAvailability(filePath);
-    },
-    'fingage:availabilityConfigure': async (_event, { businessId, name }) => {
-      const { filePath, ownerId } = await fingageBusinessPath(businessId);
-      if (isFinGageDatabaseConfigured()) {
-        const location = await configureFinGageAvailabilityLocation(ownerId, businessId, name);
-        return { location };
-      }
-      return serializeFinGageLocalWrite(async () => {
-        const current = await loadLocalFinGageAvailability(filePath);
-        const location = current.location
-          ? { ...current.location, name }
-          : { id: randomUUID(), name };
-        await saveLocalFinGageAvailability(filePath, { ...current, location });
-        return { location };
-      });
-    },
-    'fingage:availabilityCommitmentMutate': async (_event, { businessId, mutation }) => {
-      const { filePath, ownerId } = await fingageBusinessPath(businessId);
-      if (isFinGageDatabaseConfigured()) {
-        await mutateFinGageAvailabilityCommitment(ownerId, businessId, mutation);
-      } else {
-        await serializeFinGageLocalWrite(async () => {
-          const [snapshot, current] = await Promise.all([
-            loadLocalFinGageSnapshot(filePath),
-            loadLocalFinGageAvailability(filePath),
-          ]);
-          const next = applyFinGageAvailabilityMutation(current, snapshot.inventoryItems, mutation);
-          await saveLocalFinGageAvailability(filePath, next);
-        });
-      }
-      return { success: true };
-    },
-    'fingage:availabilityRead': async (_event, { businessId, locationId, query }) => {
-      const { filePath, ownerId } = await fingageBusinessPath(businessId);
-      if (isFinGageDatabaseConfigured()) {
-        return readFinGageInventoryAvailability(ownerId, businessId, locationId, query);
-      }
-      const [snapshot, availability] = await Promise.all([
-        loadLocalFinGageSnapshot(filePath),
-        loadLocalFinGageAvailability(filePath),
-      ]);
-      return readFinGageAvailability(availability, snapshot.inventoryItems, locationId, query);
-    },
-    'fingage:businessExport': async (event, args) => {
-      const { filePath, ownerId } = await fingageBusinessPath(args.businessId);
-      const { businessId } = args;
-      let rawSnapshot: unknown = isFinGageDatabaseConfigured()
-        ? await loadFinGageBusinessSnapshot(ownerId, businessId)
-        : null;
-      if (!rawSnapshot) {
-        try {
-          rawSnapshot = JSON.parse(await fs.readFile(filePath, 'utf8'));
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            throw new Error('There are no saved FinGage records to export.');
-          }
-          throw error;
-        }
-      }
-      const snapshot = ipc.ipcSchemas['fingage:businessLoad'].res.shape.snapshot.parse(rawSnapshot);
-      if (!snapshot) throw new Error('There are no saved FinGage records to export.');
-
-      const defaultName = `fingage-${args.dataset}-${new Date().toISOString().slice(0, 10)}.${args.format}`;
-      const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender)!, {
-        defaultPath: defaultName,
-        filters: [{ name: args.format.toUpperCase(), extensions: [args.format] }],
-      });
-      if (result.canceled || !result.filePath) return { success: false, canceled: true };
-
-      const content = fingageExport.serializeFinGageExport(snapshot, args.dataset, args.format);
-      await fs.writeFile(result.filePath, content, 'utf8');
-      return { success: true, canceled: false };
-    },
-    'fingage:inventoryMovementCommit': async (_event, command) => {
-      const { filePath, ownerId } = await fingageBusinessPath(command.businessId);
-      if (isFinGageDatabaseConfigured()) {
-        return commitFinGageInventoryMovement(ownerId, command, command.businessId);
-      }
-
-      return serializeFinGageLocalWrite(async () => {
-        const rawSnapshot = JSON.parse(await fs.readFile(filePath, 'utf8'));
-        const snapshot = ipc.ipcSchemas['fingage:businessLoad'].res.shape.snapshot.parse(rawSnapshot);
-        if (!snapshot) throw new Error('FinGage business data is not available.');
-        const mutation = applyFinGageInventoryMovement(snapshot, command, ownerId, command.businessId);
-        const temporaryPath = `${filePath}.tmp`;
-        await fs.writeFile(temporaryPath, JSON.stringify(mutation.snapshot, null, 2), 'utf8');
-        await fs.rename(temporaryPath, filePath);
-        return mutation.result;
-      });
-    },
-    'fingage:inventoryLoad': async (_event, { businessId }) => {
-      const scope = await fingageBusinessPath(businessId);
-      if (scope.ownerId !== 'local' || scope.businessId !== DEFAULT_FINGAGE_BUSINESS_ID) return { items: [] };
-      try {
-        const contents = await fs.readFile(fingageInventoryPath(), 'utf8');
-        return { items: JSON.parse(contents) };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { items: [] };
-        throw error;
-      }
-    },
     'app:getVersions': async () => {
       // args is null for this channel (no request payload)
       return getVersions();
@@ -2173,14 +1776,10 @@ export function setupIpcHandlers() {
       const credentials = args.clientId && args.clientSecret
         ? { clientId: args.clientId.trim(), clientSecret: args.clientSecret.trim() }
         : undefined;
-      const result = await connectProvider(args.provider, credentials);
-      if (args.provider === 'rowboat') fingageOwnerId = null;
-      return result;
+      return await connectProvider(args.provider, credentials);
     },
     'oauth:disconnect': async (_event, args) => {
-      const result = await disconnectProvider(args.provider);
-      if (args.provider === 'rowboat') fingageOwnerId = null;
-      return result;
+      return await disconnectProvider(args.provider);
     },
     'oauth:list-providers': async () => {
       return listProviders();
@@ -3183,12 +2782,6 @@ export function setupIpcHandlers() {
     },
     'voice:getConfig': async () => {
       return voice.getVoiceConfig();
-    },
-    'fingage:voiceTranscribe': async (_event, args) => {
-      return await transcribeFinGageAudio(args.audioBase64, args.mimeType);
-    },
-    'fingage:voiceSpeak': async (_event, args) => {
-      return await synthesizeFinGageSpeech(args.text);
     },
     'voice:synthesize': async (_event, args) => {
       return voice.synthesizeSpeech(args.text);
