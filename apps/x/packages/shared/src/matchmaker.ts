@@ -63,6 +63,18 @@ export const MatchmakerCandidateQuestionSchema = z.object({
   question: z.string().min(1),
 });
 
+export const MatchmakerCandidateFindingSchema = z.object({
+  criterionId: z.string().min(1),
+  status: z.enum(['alignment', 'possible-friction', 'unknown']),
+  explanation: z.string().min(1),
+  evidenceExcerpts: z.array(z.string().min(1)),
+});
+
+export const MatchmakerCandidateAnalysisSchema = z.object({
+  preferenceVersionId: z.string().min(1),
+  findings: z.array(MatchmakerCandidateFindingSchema),
+});
+
 export const MatchmakerCandidateCorrectionSchema = z.object({
   id: z.string().min(1),
   factId: z.string().min(1),
@@ -76,6 +88,7 @@ export const MatchmakerCandidateEvidenceRevisionSchema = z.object({
   createdAt: z.string().datetime(),
   facts: z.array(MatchmakerCandidateFactSchema),
   unansweredQuestions: z.array(MatchmakerCandidateQuestionSchema),
+  analysis: MatchmakerCandidateAnalysisSchema.optional(),
 });
 
 export const MatchmakerCandidateSchema = z.object({
@@ -87,8 +100,31 @@ export const MatchmakerCandidateSchema = z.object({
   evidenceRevision: z.number().int().positive(),
   facts: z.array(MatchmakerCandidateFactSchema),
   unansweredQuestions: z.array(MatchmakerCandidateQuestionSchema),
+  analysis: MatchmakerCandidateAnalysisSchema.optional(),
   evidenceRevisions: z.array(MatchmakerCandidateEvidenceRevisionSchema).min(1),
   corrections: z.array(MatchmakerCandidateCorrectionSchema),
+});
+
+export const MatchmakerPreferenceSuggestionSchema = z.object({
+  criteria: z.array(MatchmakerCriterionSchema),
+  rationale: z.string().min(1),
+  clarifyingQuestions: z.array(z.string().min(1)),
+});
+
+export const MatchmakerStrategistCandidateSchema = z.object({
+  candidateId: z.string().min(1),
+  displayName: z.string().min(1),
+  score: z.number().min(0).max(100),
+  eligibility: z.enum(['eligible', 'mismatch', 'needs-clarification']),
+  assessment: z.string(),
+});
+
+export const MatchmakerStrategistRecommendationSchema = z.object({
+  nextCandidateId: z.string().min(1).nullable(),
+  comparisons: z.array(z.object({
+    candidateId: z.string().min(1),
+    rationale: z.string().min(1),
+  })),
 });
 
 export const MatchmakerCandidateAssessmentSchema = z.object({
@@ -131,9 +167,14 @@ export type MatchmakerPreferenceState = z.infer<typeof MatchmakerPreferenceState
 export type MatchmakerCandidateSource = z.infer<typeof MatchmakerCandidateSourceSchema>;
 export type MatchmakerCandidateFact = z.infer<typeof MatchmakerCandidateFactSchema>;
 export type MatchmakerCandidateQuestion = z.infer<typeof MatchmakerCandidateQuestionSchema>;
+export type MatchmakerCandidateFinding = z.infer<typeof MatchmakerCandidateFindingSchema>;
+export type MatchmakerCandidateAnalysis = z.infer<typeof MatchmakerCandidateAnalysisSchema>;
 export type MatchmakerCandidateCorrection = z.infer<typeof MatchmakerCandidateCorrectionSchema>;
 export type MatchmakerCandidateEvidenceRevision = z.infer<typeof MatchmakerCandidateEvidenceRevisionSchema>;
 export type MatchmakerCandidate = z.infer<typeof MatchmakerCandidateSchema>;
+export type MatchmakerPreferenceSuggestion = z.infer<typeof MatchmakerPreferenceSuggestionSchema>;
+export type MatchmakerStrategistCandidate = z.infer<typeof MatchmakerStrategistCandidateSchema>;
+export type MatchmakerStrategistRecommendation = z.infer<typeof MatchmakerStrategistRecommendationSchema>;
 export type MatchmakerCandidateAssessment = z.infer<typeof MatchmakerCandidateAssessmentSchema>;
 export type MatchmakerReviewDecision = z.infer<typeof MatchmakerReviewDecisionSchema>;
 export type MatchmakerReviewFeedback = z.infer<typeof MatchmakerReviewFeedbackSchema>;

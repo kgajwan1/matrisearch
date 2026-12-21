@@ -62,6 +62,9 @@ import { getImageModelCatalog, getModelCatalog } from '@x/core/dist/models/catal
 import { checkRecommendationUpdate, markRecommendationSeen, resolveRecommendationUpdate } from '@x/core/dist/models/recommendation-update.js';
 import { captureProviderConnected, captureProviderDisconnected } from '@x/core/dist/analytics/model-providers.js';
 import { getDefaultModelAndProvider } from '@x/core/dist/models/defaults.js';
+import * as matchmakerAgents from '@x/core/dist/matchmaker/agents.js';
+import * as matchmakerCandidates from '@x/core/dist/matchmaker/candidates.js';
+import * as matchmakerPreferences from '@x/core/dist/matchmaker/preferences.js';
 import { isSignedIn } from '@x/core/dist/account/account.js';
 import type { IModelConfigRepo } from '@x/core/dist/models/repo.js';
 import type { IOAuthRepo } from '@x/core/dist/auth/repo.js';
@@ -1761,6 +1764,33 @@ export function setupIpcHandlers() {
       const repo = container.resolve<IModelConfigRepo>('modelConfigRepo');
       await repo.updateConfig(args);
       return { success: true };
+    },
+    'matchmaker:agents:getStatus': async () => {
+      return await matchmakerAgents.getMatchmakerModelStatus();
+    },
+    'matchmaker:preferences:get': async () => {
+      return matchmakerPreferences.loadMatchmakerPreferenceState();
+    },
+    'matchmaker:preferences:propose': async (_event, args) => {
+      const result = await matchmakerAgents.runMatchmakerPreferenceAnalyst(args.request);
+      return { ...result, proposal: result.proposal ?? null };
+    },
+    'matchmaker:preferences:resolve': async (_event, args) => {
+      return args.action === 'approve'
+        ? matchmakerPreferences.approveMatchmakerPreferenceProposal(args.proposalId)
+        : matchmakerPreferences.dismissMatchmakerPreferenceProposal(args.proposalId);
+    },
+    'matchmaker:candidates:get': async () => {
+      return matchmakerCandidates.loadMatchmakerCandidateStore();
+    },
+    'matchmaker:candidates:create': async (_event, args) => {
+      return matchmakerCandidates.createMatchmakerCandidate(args);
+    },
+    'matchmaker:candidates:analyze': async (_event, args) => {
+      return await matchmakerAgents.runMatchmakerCandidateAnalyst(args.candidateId);
+    },
+    'matchmaker:agents:strategize': async (_event, args) => {
+      return await matchmakerAgents.runMatchmakerStrategist(args.candidates);
     },
     'models:checkRecommendationUpdate': async () => {
       return await checkRecommendationUpdate();

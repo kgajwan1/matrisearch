@@ -92,6 +92,35 @@ describe('matchmaker candidate store', () => {
     expect(store.assessments.map((assessment) => assessment.evidenceRevision)).toEqual([1, 2]);
   });
 
+  it('keeps analyst findings with the evidence revision and clears them after a correction', async () => {
+    const candidates = await loadCandidates();
+    const candidate = candidates.createMatchmakerCandidate({
+      originalProfile: 'Based in Seattle.',
+      source: { kind: 'manual', label: 'User entry' },
+    });
+    const analysis = {
+      preferenceVersionId: 'preferences-0',
+      findings: [{
+        criterionId: 'location',
+        status: 'alignment' as const,
+        explanation: 'The profile states Seattle.',
+        evidenceExcerpts: ['Based in Seattle'],
+      }],
+    };
+
+    candidates.saveMatchmakerCandidateEvidence(candidate.id, {
+      facts: [{ id: 'location-fact', label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' }],
+      unansweredQuestions: [],
+      analysis,
+    });
+    candidates.correctMatchmakerCandidateFact(candidate.id, 'location-fact', 'Portland');
+
+    const store = candidates.loadMatchmakerCandidateStore();
+    expect(store.candidates[0].evidenceRevisions[1].analysis).toEqual(analysis);
+    expect(store.candidates[0].analysis).toBeUndefined();
+    expect(store.candidates[0].evidenceRevisions[2].analysis).toBeUndefined();
+  });
+
   it('rejects assessments tied to unapproved versions and feedback without a decision', async () => {
     const candidates = await loadCandidates();
     const preferences = await import('./preferences.js');

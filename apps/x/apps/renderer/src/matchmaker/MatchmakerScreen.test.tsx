@@ -5,6 +5,9 @@ import { MatchmakerScreen } from './MatchmakerScreen';
 vi.mock('@/components/browser-pane/BrowserPane', () => ({
   BrowserPane: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Close browser</button>,
 }));
+vi.mock('./MatchmakerAgentsPanel', () => ({
+  MatchmakerAgentsPanel: () => <h1>Live Matchmaker agents</h1>,
+}));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -32,6 +35,14 @@ it('returns directly to the ranked dashboard even when the browser was opened fr
   fireEvent.change(app.getByLabelText('Demo screen'), { target: { value: 'review' } });
   fireEvent.click(app.getByRole('button', { name: 'Open Shaadi.com' }));
   await app.findByRole('button', { name: 'Close browser' });
+  fireEvent.click(app.getByRole('button', { name: 'Back to dashboard' }));
+  expect(app.getByTitle('Cairn: Ranked dashboard')).toBeInTheDocument();
+});
+
+it('opens the live Matchmaker agent workspace from the demo', () => {
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Try live agents' }));
+  expect(app.getByRole('heading', { name: 'Live Matchmaker agents' })).toBeInTheDocument();
   fireEvent.click(app.getByRole('button', { name: 'Back to dashboard' }));
   expect(app.getByTitle('Cairn: Ranked dashboard')).toBeInTheDocument();
 });

@@ -1,0 +1,190 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  config: null as unknown,
+  generated: null as unknown,
+  createLanguageModel: vi.fn(() => ({})),
+  generateObjectSafe: vi.fn(async () => ({ object: mocks.generated, usage: undefined })),
+  directCallReasoningOptions: vi.fn(async () => ({})),
+  captureLlmUsage: vi.fn(),
+}));
+
+let tmpDir: string;
+
+beforeEach(async () => {
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'rowboat-matchmaker-agents-test-'));
+  process.env.ROWBOAT_WORKDIR = tmpDir;
+  mocks.config = {
+    version: 2,
+    providers: { ollama: { flavor: 'ollama', baseURL: 'http://localhost:11434' } },
+    assistantModel: { provider: 'ollama', model: 'gemma3:latest' },
+  };
+  mocks.generated = null;
+  mocks.createLanguageModel.mockClear();
+  mocks.generateObjectSafe.mockClear();
+  mocks.directCallReasoningOptions.mockClear();
+  mocks.captureLlmUsage.mockClear();
+  vi.resetModules();
+  vi.doMock('../knowledge/version_history.js', () => ({
+    commitAll: vi.fn(async () => undefined),
+    initRepo: vi.fn(async () => undefined),
+  }));
+  vi.doMock('../knowledge/deprecate_today_note.js', () => ({ deprecateTodayNote: vi.fn(async () => undefined) }));
+  vi.doMock('../di/container.js', () => ({ default: { resolve: () => ({ getConfig: async () => mocks.config }) } }));
+  vi.doMock('../models/models.js', () => ({ createLanguageModel: mocks.createLanguageModel }));
+  vi.doMock('../models/reasoning.js', () => ({ directCallReasoningOptions: mocks.directCallReasoningOptions }));
+  vi.doMock('../models/structured.js', () => ({ generateObjectSafe: mocks.generateObjectSafe }));
+  vi.doMock('../analytics/usage.js', () => ({ captureLlmUsage: mocks.captureLlmUsage }));
+  vi.doMock('../analytics/use_case.js', () => ({ withUseCase: (_context: unknown, run: () => unknown) => run() }));
+});
+
+afterEach(async () => {
+  delete process.env.ROWBOAT_WORKDIR;
+  vi.doUnmock('../knowledge/version_history.js');
+  vi.doUnmock('../knowledge/deprecate_today_note.js');
+  vi.doUnmock('../di/container.js');
+  vi.doUnmock('../models/models.js');
+  vi.doUnmock('../models/reasoning.js');
+  vi.doUnmock('../models/structured.js');
+  vi.doUnmock('../analytics/usage.js');
+  vi.doUnmock('../analytics/use_case.js');
+  vi.resetModules();
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+async function loadAgents() {
+  return import('./agents.js');
+}
+
+describe('Matchmaker agents', () => {
+  it('requires the selected Assistant model to be local Gemma through Ollama', async () => {
+    const agents = await loadAgents();
+    expect(await agents.getMatchmakerModelStatus()).toMatchObject({ ready: true, model: 'gemma3:latest' });
+
+    mocks.config = {
+      version: 2,
+      providers: { ollama: { flavor: 'ollama', baseURL: 'http://192.168.1.10:11434' } },
+      assistantModel: { provider: 'ollama', model: 'gemma3:latest' },
+    };
+    expect(await agents.getMatchmakerModelStatus()).toMatchObject({ ready: false, message: expect.stringContaining('loopback') });
+
+    mocks.config = {
+      version: 2,
+      providers: { openai: { flavor: 'openai', apiKey: 'test' } },
+      assistantModel: { provider: 'openai', model: 'gpt-test' },
+    };
+    expect(await agents.getMatchmakerModelStatus()).toMatchObject({ ready: false, message: expect.stringContaining('Ollama Gemma') });
+    await expect(agents.runMatchmakerStrategist([])).resolves.toEqual({ nextCandidateId: null, comparisons: [] });
+  });
+
+  it('saves Preference Analyst output as a proposal without approving it', async () => {
+    const preferences = await import('./preferences.js');
+    const originalCriteria = [{ id: 'nearby', label: 'Lives nearby', kind: 'weighted' as const, weight: 2 }];
+    const firstProposal = preferences.proposeMatchmakerPreferences('preferences-0', originalCriteria).proposals[0];
+    preferences.approveMatchmakerPreferenceProposal(firstProposal.id);
+    const activeVersion = preferences.getApprovedPreferenceVersion();
+    mocks.generated = {
+      criteria: [{ id: 'generated-id', label: 'Lives nearby', kind: 'weighted', weight: 4 }],
+      rationale: 'Prioritize proximity while keeping it weighted.',
+      clarifyingQuestions: ['How close is nearby?'],
+    };
+    const agents = await loadAgents();
+
+    const result = await agents.runMatchmakerPreferenceAnalyst('Living nearby matters more.');
+
+    expect(result.proposal).toMatchObject({ status: 'proposed', baseVersionId: activeVersion.id });
+    expect(result.proposal?.criteria).toEqual([{ id: 'nearby', label: 'Lives nearby', kind: 'weighted', weight: 4 }]);
+    expect(result.state.approvedVersions).toHaveLength(2);
+    expect(result.state.approvedVersions[1].criteria).toEqual(originalCriteria);
+    expect(result.state.proposals).toHaveLength(2);
+    expect(mocks.generateObjectSafe).toHaveBeenCalledOnce();
+  });
+
+  it('stores sourced analysis and refuses to save unsupported excerpts', async () => {
+    const candidates = await import('./candidates.js');
+    const candidate = candidates.createMatchmakerCandidate({
+      originalProfile: 'Based in Seattle and enjoys hiking.',
+      source: { kind: 'manual', label: 'User entry' },
+    });
+    mocks.generated = {
+      facts: [{ label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' }],
+      unansweredQuestions: ['Would they relocate?'],
+      findings: [],
+    };
+    const agents = await loadAgents();
+
+    const result = await agents.runMatchmakerCandidateAnalyst(candidate.id);
+    expect(result.candidate.evidenceRevision).toBe(2);
+    expect(result.candidate.facts[0]).toMatchObject({ label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' });
+    expect(result.candidate.unansweredQuestions[0].question).toBe('Would they relocate?');
+
+    mocks.generated = {
+      facts: [{ label: 'Location', value: 'Seattle', sourceExcerpt: 'Lives in Seattle' }],
+      unansweredQuestions: [],
+      findings: [],
+    };
+    await expect(agents.runMatchmakerCandidateAnalyst(candidate.id)).rejects.toThrow(/does not exactly match/);
+    expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(2);
+  });
+
+  it('marks absent criteria evidence as unknown instead of inventing an answer', async () => {
+    const preferences = await import('./preferences.js');
+    const criteria = [{ id: 'smoker', label: 'Does not smoke', kind: 'deal-breaker' as const }];
+    const proposal = preferences.proposeMatchmakerPreferences('preferences-0', criteria).proposals[0];
+    preferences.approveMatchmakerPreferenceProposal(proposal.id);
+    const activeVersion = preferences.getApprovedPreferenceVersion();
+    const candidates = await import('./candidates.js');
+    const candidate = candidates.createMatchmakerCandidate({
+      originalProfile: 'Based in Seattle.',
+      source: { kind: 'manual', label: 'User entry' },
+    });
+    mocks.generated = {
+      facts: [{ label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' }],
+      unansweredQuestions: ['Does the candidate smoke?'],
+      findings: [],
+    };
+    const agents = await loadAgents();
+    await expect(agents.runMatchmakerCandidateAnalyst(candidate.id)).rejects.toThrow(/exactly one finding/);
+    expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(1);
+
+    mocks.generated = {
+      facts: [{ label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' }],
+      unansweredQuestions: ['Does the candidate smoke?'],
+      findings: [{ criterionId: 'smoker', status: 'unknown', explanation: 'The profile does not address smoking.', evidenceExcerpts: [] }],
+    };
+
+    const result = await agents.runMatchmakerCandidateAnalyst(candidate.id);
+    expect(result.analysis.findings).toEqual([{
+      criterionId: 'smoker',
+      status: 'unknown',
+      explanation: 'The profile does not address smoking.',
+      evidenceExcerpts: [],
+    }]);
+    expect(result.candidate.analysis?.preferenceVersionId).toBe(activeVersion.id);
+    expect(result.candidate.unansweredQuestions[0].question).toBe('Does the candidate smoke?');
+  });
+
+  it('lets the Strategist compare engine results without generating scores', async () => {
+    mocks.generated = {
+      nextCandidateId: 'eligible-one',
+      comparisons: [{ candidateId: 'eligible-one', rationale: 'Eligible with strong evidence coverage.' }],
+    };
+    const agents = await loadAgents();
+    const results = await agents.runMatchmakerStrategist([
+      { candidateId: 'eligible-one', displayName: 'Candidate A', score: 86, eligibility: 'eligible', assessment: 'Matches the approved criteria.' },
+      { candidateId: 'mismatch-one', displayName: 'Candidate B', score: 0, eligibility: 'mismatch', assessment: 'Contradicts a deal-breaker.' },
+    ]);
+
+    expect(results.nextCandidateId).toBe('eligible-one');
+    expect(results.comparisons[0].rationale).toContain('evidence coverage');
+    expect(results).not.toHaveProperty('score');
+
+    mocks.generated = { nextCandidateId: 'mismatch-one', comparisons: [] };
+    await expect(agents.runMatchmakerStrategist([
+      { candidateId: 'mismatch-one', displayName: 'Candidate B', score: 0, eligibility: 'mismatch', assessment: 'Contradicts a deal-breaker.' },
+    ])).rejects.toThrow(/not eligible/);
+  });
+});

@@ -23,6 +23,17 @@ import { RequestedAgent, type TurnBusEvent, type TurnEvent } from './turns.js';
 import type { QueuedSessionMessage, SessionBusEvent, SessionIndexEntry, SessionState } from './sessions.js';
 import { RowboatApiConfig } from './rowboat-account.js';
 import { RecommendationRowSchema, RecommendationSlot } from './recommendation-update.js';
+import {
+  MatchmakerCandidateAnalysisSchema,
+  MatchmakerCandidateSchema,
+  MatchmakerCandidateSourceSchema,
+  MatchmakerCandidateStoreSchema,
+  MatchmakerPreferenceProposalSchema,
+  MatchmakerPreferenceStateSchema,
+  MatchmakerPreferenceSuggestionSchema,
+  MatchmakerStrategistCandidateSchema,
+  MatchmakerStrategistRecommendationSchema,
+} from './matchmaker.js';
 import { ZListToolkitsResponse } from './composio.js';
 import { AutoRouteDecision, AutoRouteRequest } from './auto-route.js';
 import { FindRequest, FindResult } from './find.js';
@@ -1199,6 +1210,42 @@ export const ipcSchemas = {
     res: z.object({
       success: z.literal(true),
     }),
+  },
+  'matchmaker:agents:getStatus': {
+    req: z.null(),
+    res: z.object({ ready: z.boolean(), model: z.string().optional(), message: z.string().optional() }),
+  },
+  'matchmaker:preferences:get': {
+    req: z.null(),
+    res: MatchmakerPreferenceStateSchema,
+  },
+  'matchmaker:preferences:propose': {
+    req: z.object({ request: z.string().min(1) }),
+    res: z.object({
+      suggestion: MatchmakerPreferenceSuggestionSchema,
+      proposal: MatchmakerPreferenceProposalSchema.nullable(),
+      state: MatchmakerPreferenceStateSchema,
+    }),
+  },
+  'matchmaker:preferences:resolve': {
+    req: z.object({ proposalId: z.string().min(1), action: z.enum(['approve', 'dismiss']) }),
+    res: MatchmakerPreferenceStateSchema,
+  },
+  'matchmaker:candidates:get': {
+    req: z.null(),
+    res: MatchmakerCandidateStoreSchema,
+  },
+  'matchmaker:candidates:create': {
+    req: z.object({ originalProfile: z.string().min(1), source: MatchmakerCandidateSourceSchema }),
+    res: MatchmakerCandidateSchema,
+  },
+  'matchmaker:candidates:analyze': {
+    req: z.object({ candidateId: z.string().min(1) }),
+    res: z.object({ candidate: MatchmakerCandidateSchema, analysis: MatchmakerCandidateAnalysisSchema, store: MatchmakerCandidateStoreSchema }),
+  },
+  'matchmaker:agents:strategize': {
+    req: z.object({ candidates: z.array(MatchmakerStrategistCandidateSchema) }),
+    res: MatchmakerStrategistRecommendationSchema,
   },
   // The "Rowboat now recommends…" prompt (core/models/recommendation-update):
   // the per-slot diff between the backend's current recommendation for the

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   MatchmakerCandidateAssessmentSchema,
+  MatchmakerCandidateAnalysisSchema,
   MatchmakerCandidateFactSchema,
   MatchmakerCandidateQuestionSchema,
   MatchmakerCandidateSchema,
@@ -40,7 +41,8 @@ function parseStore(value: unknown): MatchmakerCandidateStore {
     if (latestRevision.revision !== candidate.evidenceRevision
       || candidate.evidenceRevisions.some((revision, index) => revision.revision !== index + 1)
       || JSON.stringify(latestRevision.facts) !== JSON.stringify(candidate.facts)
-      || JSON.stringify(latestRevision.unansweredQuestions) !== JSON.stringify(candidate.unansweredQuestions)) {
+      || JSON.stringify(latestRevision.unansweredQuestions) !== JSON.stringify(candidate.unansweredQuestions)
+      || JSON.stringify(latestRevision.analysis) !== JSON.stringify(candidate.analysis)) {
       throw new Error(`Candidate evidence history does not end at its active revision: ${candidate.id}`);
     }
   }
@@ -125,12 +127,17 @@ export function createMatchmakerCandidate(input: {
 
 export function saveMatchmakerCandidateEvidence(
   candidateId: string,
-  input: { facts: MatchmakerCandidateFact[]; unansweredQuestions: MatchmakerCandidateQuestion[] },
+  input: {
+    facts: MatchmakerCandidateFact[];
+    unansweredQuestions: MatchmakerCandidateQuestion[];
+    analysis?: MatchmakerCandidate['analysis'];
+  },
 ): MatchmakerCandidateStore {
   const store = readStore();
   const candidate = findCandidate(store, candidateId);
   candidate.facts = input.facts.map((fact) => MatchmakerCandidateFactSchema.parse(fact));
   candidate.unansweredQuestions = input.unansweredQuestions.map((question) => MatchmakerCandidateQuestionSchema.parse(question));
+  candidate.analysis = input.analysis === undefined ? undefined : MatchmakerCandidateAnalysisSchema.parse(input.analysis);
   candidate.evidenceRevision += 1;
   candidate.updatedAt = new Date().toISOString();
   candidate.evidenceRevisions.push({
@@ -138,6 +145,7 @@ export function saveMatchmakerCandidateEvidence(
     createdAt: candidate.updatedAt,
     facts: structuredClone(candidate.facts),
     unansweredQuestions: structuredClone(candidate.unansweredQuestions),
+    ...(candidate.analysis ? { analysis: structuredClone(candidate.analysis) } : {}),
   });
   return writeStore(store);
 }
@@ -161,6 +169,7 @@ export function correctMatchmakerCandidateFact(
     createdAt: new Date().toISOString(),
   });
   fact.value = correctedValue;
+  candidate.analysis = undefined;
   candidate.evidenceRevision += 1;
   candidate.updatedAt = new Date().toISOString();
   candidate.evidenceRevisions.push({
