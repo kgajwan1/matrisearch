@@ -15,3 +15,4 @@ export * as voice from './voice/voice.js';
 
 // Cairn profile and approved preference versions
 export * as matchmakerPreferences from './matchmaker/preferences.js';
+export * as matchmakerCandidates from './matchmaker/candidates.js';
