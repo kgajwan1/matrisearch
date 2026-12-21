@@ -2,6 +2,8 @@
 
 Build a local-first work surface in Rowboat's Electron app that helps one person decide which candidate profiles to review next. A compatibility score measures fit against that person's stated criteria, not mutual interest or predicted chemistry. Reviewing a candidate and changing the criteria are separate decisions.
 
+Create a file called progress report tracker which tracks the updates and progress made on matchmaker, ALWAYS update it with commit hash and change log. The file should be a part of the repo
+
 ## Implementation order
 
 The Electron main window opens directly to the Cairn ranked dashboard, with no FinGage navigation or business screens. Use **Demo screen** to explore the eleven linked scenarios, including the interactive ten-candidate workspace. These local design examples have no model, import, or persistence connection. Switching scenarios loads a fresh example. The steps below describe the intended product.
