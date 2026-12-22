@@ -236,6 +236,7 @@ export async function importMatchmakerCandidateScreenshot(input: {
   const existingCandidate = currentStore.candidates.find((candidate) => candidate.source.reference === source.reference);
   if (existingCandidate) return { candidate: existingCandidate, store: currentStore };
 
+  const imageBase64 = Buffer.from(input.image).toString('base64');
   const result = await generateStructured({
     subUseCase: 'matchmaker_profile_screenshot_transcription',
     system: [
@@ -248,7 +249,7 @@ export async function importMatchmakerCandidateScreenshot(input: {
       role: 'user',
       content: [
         { type: 'text', text: 'Transcribe the visible candidate profile from this screenshot.' },
-        { type: 'file', data: input.image, mediaType: 'image/png' },
+        { type: 'file', data: imageBase64, mediaType: 'image/png' },
       ],
     }],
     schema: z.object({ profileText: z.string() }),

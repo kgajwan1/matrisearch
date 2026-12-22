@@ -158,7 +158,7 @@ describe('Matchmaker agents', () => {
         role: 'user',
         content: [
           { type: 'text', text: 'Transcribe the visible candidate profile from this screenshot.' },
-          { type: 'file', data: image, mediaType: 'image/png' },
+          { type: 'file', data: Buffer.from(image).toString('base64'), mediaType: 'image/png' },
         ],
       }],
     }));
