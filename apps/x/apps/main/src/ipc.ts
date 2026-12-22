@@ -1771,6 +1771,12 @@ export function setupIpcHandlers() {
     'matchmaker:preferences:get': async () => {
       return matchmakerPreferences.loadMatchmakerPreferenceState();
     },
+    'matchmaker:preferences:saveProfile': async (_event, args) => {
+      return matchmakerPreferences.saveMatchmakerProfileFacts(args.facts);
+    },
+    'matchmaker:preferences:proposeCriteria': async (_event, args) => {
+      return matchmakerPreferences.proposeMatchmakerPreferences(args.baseVersionId, args.criteria, args.rationale);
+    },
     'matchmaker:preferences:propose': async (_event, args) => {
       const result = await matchmakerAgents.runMatchmakerPreferenceAnalyst(args.request);
       return { ...result, proposal: result.proposal ?? null };
@@ -1788,6 +1794,9 @@ export function setupIpcHandlers() {
     },
     'matchmaker:candidates:analyze': async (_event, args) => {
       return await matchmakerAgents.runMatchmakerCandidateAnalyst(args.candidateId);
+    },
+    'matchmaker:candidates:correctFact': async (_event, args) => {
+      return matchmakerCandidates.correctMatchmakerCandidateFact(args.candidateId, args.factId, args.correctedValue);
     },
     'matchmaker:agents:strategize': async (_event, args) => {
       return await matchmakerAgents.runMatchmakerStrategist(args.candidates);

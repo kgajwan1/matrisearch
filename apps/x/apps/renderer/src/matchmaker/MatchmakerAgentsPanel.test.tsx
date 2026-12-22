@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MatchmakerAgentsPanel } from './MatchmakerAgentsPanel';
@@ -7,7 +7,20 @@ vi.mock('@/components/settings-dialog', () => ({
   SettingsDialog: ({ children }: { children: ReactNode }) => children,
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function emptyPreferences() {
+  return {
+    schemaVersion: 1 as const,
+    profile: { facts: [] },
+    approvedVersions: [{ id: 'preferences-0', version: 0, createdAt: '1970-01-01T00:00:00.000Z', criteria: [] }],
+    proposals: [],
+  };
+}
+
+function emptyCandidateStore() {
+  return { schemaVersion: 1 as const, candidates: [], assessments: [], reviewDecisions: [], feedback: [] };
+}
 
 it('keeps the saved profile available to retry when Gemma analysis fails', async () => {
   const candidate = {
@@ -54,10 +67,103 @@ it('keeps the saved profile available to retry when Gemma analysis fails', async
   fireEvent.change(profileInput, { target: { value: candidate.originalProfile } });
   fireEvent.click(app.getByRole('button', { name: 'Save profile and analyze' }));
   expect(await app.findByRole('alert')).toHaveTextContent('Ollama is unavailable');
-  expect(app.queryByText(/Evidence analysis/)).not.toBeInTheDocument();
+  expect(app.getByText(/No completed analysis for this evidence revision/)).toBeInTheDocument();
   expect(profileInput).toHaveValue(candidate.originalProfile);
 
   fireEvent.click(app.getByRole('button', { name: 'Retry candidate analysis' }));
   await waitFor(() => expect(app.getByText('Would they relocate?')).toBeInTheDocument());
   expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:analyze', { candidateId: candidate.id });
+});
+
+it('saves profile facts separately and requires approval for directly edited criteria', async () => {
+  const initial = emptyPreferences();
+  const savedProfile = { ...initial, profile: { facts: [{ id: 'location', label: 'Location', value: 'Seattle' }] } };
+  const proposed = {
+    ...initial,
+    proposals: [{ id: 'proposal-one', baseVersionId: 'preferences-0', createdAt: '2026-12-20T00:00:00.000Z', criteria: [{ id: 'nearby', label: 'Lives nearby', kind: 'weighted', weight: 3 }], rationale: 'Criteria edited directly by the user.', status: 'proposed' }],
+  };
+  const approved = {
+    ...proposed,
+    approvedVersions: [...initial.approvedVersions, { id: 'preferences-1', version: 1, createdAt: '2026-12-20T00:00:00.000Z', criteria: proposed.proposals[0].criteria }],
+    proposals: [{ ...proposed.proposals[0], status: 'approved', resolvedAt: '2026-12-20T00:00:00.000Z' }],
+  };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: false, message: 'Ollama unavailable' };
+    if (channel === 'matchmaker:preferences:get') return initial;
+    if (channel === 'matchmaker:candidates:get') return emptyCandidateStore();
+    if (channel === 'matchmaker:preferences:saveProfile') return savedProfile;
+    if (channel === 'matchmaker:preferences:proposeCriteria') return proposed;
+    if (channel === 'matchmaker:preferences:resolve') return approved;
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke });
+
+  const app = render(<MatchmakerAgentsPanel />);
+  fireEvent.click(await app.findByRole('button', { name: 'Add profile fact' }));
+  fireEvent.change(app.getByLabelText('Profile fact 1 label'), { target: { value: 'Location' } });
+  fireEvent.change(app.getByLabelText('Profile fact 1 value'), { target: { value: 'Seattle' } });
+  fireEvent.click(app.getByRole('button', { name: 'Save profile' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:preferences:saveProfile', {
+    facts: [expect.objectContaining({ label: 'Location', value: 'Seattle' })],
+  }));
+
+  fireEvent.click(app.getByRole('button', { name: 'Add preference' }));
+  fireEvent.change(app.getByLabelText('Preference 1 label'), { target: { value: 'Lives nearby' } });
+  fireEvent.click(app.getByRole('button', { name: 'Propose criteria changes' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:preferences:proposeCriteria', {
+    baseVersionId: 'preferences-0',
+    criteria: [{ id: expect.any(String), label: 'Lives nearby', kind: 'weighted', weight: 3 }],
+    rationale: 'Criteria edited directly by the user.',
+  }));
+  expect(app.getByText(/Pending criteria proposal/)).toBeInTheDocument();
+  expect(app.getByText('Active criteria · version 0')).toBeInTheDocument();
+
+  fireEvent.click(app.getByRole('button', { name: 'Approve' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:preferences:resolve', { proposalId: 'proposal-one', action: 'approve' }));
+  expect(app.getByText('Active criteria · version 1')).toBeInTheDocument();
+});
+
+it('corrects a candidate fact and displays the corrected value', async () => {
+  const candidate = {
+    id: 'candidate-one',
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+    originalProfile: 'Based in Seattle.',
+    source: { kind: 'manual', label: 'User entry' },
+    evidenceRevision: 1,
+    facts: [{ id: 'fact-one', label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle.' }],
+    unansweredQuestions: [],
+    analysis: { preferenceVersionId: 'preferences-0', findings: [] },
+    evidenceRevisions: [{ revision: 1, createdAt: '2026-12-20T00:00:00.000Z', facts: [{ id: 'fact-one', label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle.' }], unansweredQuestions: [], analysis: { preferenceVersionId: 'preferences-0', findings: [] } }],
+    corrections: [],
+  };
+  const corrected = {
+    ...candidate,
+    updatedAt: '2026-12-21T00:00:00.000Z',
+    evidenceRevision: 2,
+    facts: [{ ...candidate.facts[0], value: 'Portland' }],
+    analysis: undefined,
+    evidenceRevisions: [candidate.evidenceRevisions[0], { revision: 2, createdAt: '2026-12-21T00:00:00.000Z', facts: [{ ...candidate.facts[0], value: 'Portland' }], unansweredQuestions: [] }],
+    corrections: [{ id: 'correction-one', factId: 'fact-one', originalValue: 'Seattle', correctedValue: 'Portland', createdAt: '2026-12-21T00:00:00.000Z' }],
+  };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma4:12b' };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return { ...emptyCandidateStore(), candidates: [candidate] };
+    if (channel === 'matchmaker:candidates:correctFact') return { ...emptyCandidateStore(), candidates: [corrected] };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke });
+
+  const app = render(<MatchmakerAgentsPanel />);
+  fireEvent.click(await app.findByRole('button', { name: 'Select to retry' }));
+  fireEvent.change(app.getByLabelText('Correct Location'), { target: { value: 'Portland' } });
+  fireEvent.click(app.getByRole('button', { name: 'Save correction' }));
+
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:correctFact', {
+    candidateId: 'candidate-one', factId: 'fact-one', correctedValue: 'Portland',
+  }));
+  expect(await app.findByText('Location:')).toBeInTheDocument();
+  expect(app.getByText('Portland', { exact: true })).toBeInTheDocument();
+  expect(app.getByText(/Correction history/)).toBeInTheDocument();
 });

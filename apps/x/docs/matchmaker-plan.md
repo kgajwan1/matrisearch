@@ -2,7 +2,7 @@
 
 Build a local-first work surface in Rowboat's Electron app that helps one person decide which candidate profiles to review next. A compatibility score measures fit against that person's stated criteria, not mutual interest or predicted chemistry. Reviewing a candidate and changing the criteria are separate decisions.
 
-Create a file called progress report tracker which tracks the updates and progress made on matchmaker, ALWAYS update it with commit hash and change log. The file should be a part of the repo
+Create a file called progress report tracker (and if it exists update it) which tracks the updates and progress made on matchmaker, ALWAYS update it with commit hash and change log. The file should be a part of the repo
 
 ## Implementation order
 
@@ -14,7 +14,8 @@ The Electron main window opens directly to the Cairn ranked dashboard, with no F
    - **Preference Analyst:** clarify your ideal partner model and propose specific criteria changes for approval.
    - **Candidate Analyst:** turn candidate material into a structured assessment of alignment, possible friction, and missing information. Cite evidence; do not infer an answer from silence.
    - **Matchmaking Strategist:** use Compatibility Engine results to compare candidates, explain who merits attention next, and revisit assessments when evidence or approved criteria change.
-4. **Create the Matchmaker work surface.** Start in the desktop app with profile and preference editors, manual candidate entry, and a candidate detail view where you can inspect and correct evidence. If Ollama is unavailable, preserve the input locally and offer a retry rather than presenting an empty assessment as complete.
+   - **Status: Complete.** The agent services, live UI, and local Gemma validation are in place. Connecting the Strategist to Compatibility Engine results is part of step 6.
+4. **Create the Matchmaker work surface.** Start in the desktop app with profile and preference editors, manual candidate entry, and a candidate detail view where you can inspect and correct evidence. If Ollama is unavailable, preserve the input locally and offer a retry rather than presenting an empty assessment as complete. **Status: Complete.** The live workspace saves profile facts separately, creates approval-gated criteria proposals, supports manual candidate entry and evidence corrections, and retains saved input for retry after analysis failures.
 5. **Integrate intake from both platforms.** Confirm each platform's permitted access methods before building its adapter. Map permitted imports into the same candidate schema as manual entry and retain their source. Where automated access is not permitted, keep user-provided input as the intake path. Automated outreach is out of scope.
 6. **Connect ranking, comparison, and feedback.** The Compatibility Engine checks deal-breakers first: a contradiction is a mismatch; missing evidence needs clarification. Rank eligible candidates against weighted preferences and display evidence coverage alongside the score. The dashboard should show why one candidate ranks above another and support Shortlist, Pass, and Revisit. Reuse stored facts when only preferences change.
 

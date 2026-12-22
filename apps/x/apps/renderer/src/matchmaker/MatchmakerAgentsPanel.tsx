@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type {
   MatchmakerCandidate,
   MatchmakerCandidateStore,
+  MatchmakerCriterion,
+  MatchmakerProfileFact,
   MatchmakerPreferenceProposal,
   MatchmakerPreferenceState,
   MatchmakerPreferenceSuggestion,
@@ -21,11 +23,23 @@ function criterionLabel(criterion: MatchmakerPreferenceState['approvedVersions']
   return `${criterion.label} (deal-breaker)`;
 }
 
+function criterionWithKind(criterion: MatchmakerCriterion, kind: MatchmakerCriterion['kind']): MatchmakerCriterion {
+  const base = { id: criterion.id, label: criterion.label };
+  if (kind === 'deal-breaker') return { ...base, kind };
+  if (kind === 'weighted') return { ...base, kind, weight: criterion.kind === 'weighted' ? criterion.weight : 3 };
+  return { ...base, kind, flexibility: criterion.kind === 'flexible' ? criterion.flexibility : '' };
+}
+
 export function MatchmakerAgentsPanel() {
   const [model, setModel] = useState<{ ready: boolean; model?: string; message?: string } | null>(null);
   const [preferences, setPreferences] = useState<MatchmakerPreferenceState | null>(null);
+  const [profileFacts, setProfileFacts] = useState<MatchmakerProfileFact[]>([]);
+  const [criteriaDraft, setCriteriaDraft] = useState<MatchmakerCriterion[]>([]);
   const [candidateStore, setCandidateStore] = useState<MatchmakerCandidateStore | null>(null);
   const [loadError, setLoadError] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const [criteriaError, setCriteriaError] = useState('');
+  const [correctionDrafts, setCorrectionDrafts] = useState<Record<string, string>>({});
   const [preferenceRequest, setPreferenceRequest] = useState('');
   const [suggestion, setSuggestion] = useState<MatchmakerPreferenceSuggestion | null>(null);
   const [activeProposal, setActiveProposal] = useState<MatchmakerPreferenceProposal | null>(null);
@@ -52,6 +66,8 @@ export function MatchmakerAgentsPanel() {
         ]);
         if (active) {
           setPreferences(preferenceState);
+          setProfileFacts(preferenceState.profile.facts);
+          setCriteriaDraft(preferenceState.approvedVersions.at(-1)?.criteria ?? []);
           setCandidateStore(store);
         }
       } catch (error) {
@@ -60,6 +76,46 @@ export function MatchmakerAgentsPanel() {
     })();
     return () => { active = false; };
   }, []);
+
+  async function refreshModelStatus() {
+    setCandidateError('');
+    try {
+      setModel(await window.ipc.invoke('matchmaker:agents:getStatus', null));
+    } catch (error) {
+      setModel({ ready: false, message: errorMessage(error) });
+      setCandidateError(errorMessage(error));
+    }
+  }
+
+  async function saveProfile() {
+    setProfileError('');
+    try {
+      const state = await window.ipc.invoke('matchmaker:preferences:saveProfile', { facts: profileFacts });
+      setPreferences(state);
+      setProfileFacts(state.profile.facts);
+    } catch (error) {
+      setProfileError(errorMessage(error));
+    }
+  }
+
+  async function proposeCriteria() {
+    const baseVersionId = preferences?.approvedVersions.at(-1)?.id;
+    if (!baseVersionId) {
+      setCriteriaError('No approved preference version is available.');
+      return;
+    }
+    setCriteriaError('');
+    try {
+      const state = await window.ipc.invoke('matchmaker:preferences:proposeCriteria', {
+        baseVersionId,
+        criteria: criteriaDraft,
+        rationale: 'Criteria edited directly by the user.',
+      });
+      setPreferences(state);
+    } catch (error) {
+      setCriteriaError(errorMessage(error));
+    }
+  }
 
   async function proposePreferences() {
     setBusy(true);
@@ -80,12 +136,30 @@ export function MatchmakerAgentsPanel() {
     setBusy(true);
     setPreferenceError('');
     try {
-      setPreferences(await window.ipc.invoke('matchmaker:preferences:resolve', { proposalId, action }));
+      const state = await window.ipc.invoke('matchmaker:preferences:resolve', { proposalId, action });
+      setPreferences(state);
+      if (action === 'approve') setCriteriaDraft(state.approvedVersions.at(-1)?.criteria ?? []);
       if (activeProposal?.id === proposalId) setActiveProposal(null);
     } catch (error) {
       setPreferenceError(errorMessage(error));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function correctFact(factId: string, value: string) {
+    if (!selectedCandidateId) return;
+    setCandidateError('');
+    try {
+      const store = await window.ipc.invoke('matchmaker:candidates:correctFact', {
+        candidateId: selectedCandidateId,
+        factId,
+        correctedValue: value,
+      });
+      setCandidateStore(store);
+      setSelectedCandidate(store.candidates.find((candidate) => candidate.id === selectedCandidateId) ?? null);
+    } catch (error) {
+      setCandidateError(errorMessage(error));
     }
   }
 
@@ -117,6 +191,8 @@ export function MatchmakerAgentsPanel() {
   }
 
   const currentPreferences = preferences?.approvedVersions.at(-1);
+  const criteriaChanged = currentPreferences !== undefined
+    && JSON.stringify(criteriaDraft) !== JSON.stringify(currentPreferences.criteria);
   const pendingProposals = preferences?.proposals.filter((proposal) => proposal.status === 'proposed') ?? [];
 
   return (
@@ -137,9 +213,52 @@ export function MatchmakerAgentsPanel() {
           <SettingsDialog defaultTab="models">
             <Button variant="outline" size="sm">Configure Ollama Gemma</Button>
           </SettingsDialog>
+          <Button variant="outline" size="sm" onClick={() => void refreshModelStatus()}>Refresh model configuration</Button>
         </Card>
 
         {loadError && <p role="alert" className="text-sm text-destructive">Could not load Matchmaker data: {loadError}</p>}
+
+        <Card size="lg" className="space-y-4">
+          <div>
+            <h2 className="font-semibold">Your profile</h2>
+            <p className="text-sm text-muted-foreground">Facts about you are stored separately and never become partner criteria automatically.</p>
+          </div>
+          {profileFacts.map((fact, index) => <div key={fact.id} className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
+            <input aria-label={`Profile fact ${index + 1} label`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={fact.label} onChange={(event) => setProfileFacts((facts) => facts.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item))} placeholder="Fact label" />
+            <input aria-label={`Profile fact ${index + 1} value`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={fact.value} onChange={(event) => setProfileFacts((facts) => facts.map((item, itemIndex) => itemIndex === index ? { ...item, value: event.target.value } : item))} placeholder="Your answer" />
+            <Button variant="outline" size="sm" onClick={() => setProfileFacts((facts) => facts.filter((_, itemIndex) => itemIndex !== index))}>Remove</Button>
+          </div>)}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => setProfileFacts((facts) => [...facts, { id: crypto.randomUUID(), label: '', value: '' }])}>Add profile fact</Button>
+            <Button size="sm" onClick={() => void saveProfile()}>Save profile</Button>
+          </div>
+          {profileError && <p role="alert" className="text-sm text-destructive">Could not save profile: {profileError}</p>}
+        </Card>
+
+        <Card size="lg" className="space-y-4">
+          <div>
+            <h2 className="font-semibold">Preferences</h2>
+            <p className="text-sm text-muted-foreground">Edit deal-breakers, weighted preferences, or flexibility. Saving creates a proposal; only approval activates a new version.</p>
+          </div>
+          {criteriaDraft.map((criterion, index) => <div key={criterion.id} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[minmax(10rem,1fr)_10rem_8rem_auto]">
+            <input aria-label={`Preference ${index + 1} label`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={criterion.label} onChange={(event) => setCriteriaDraft((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item))} placeholder="What matters?" />
+            <select aria-label={`Preference ${index + 1} type`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={criterion.kind} onChange={(event) => {
+              const kind = event.target.value as MatchmakerCriterion['kind'];
+              setCriteriaDraft((items) => items.map((item, itemIndex) => itemIndex === index ? criterionWithKind(item, kind) : item));
+            }}>
+              <option value="deal-breaker">Deal-breaker</option><option value="weighted">Weighted</option><option value="flexible">Flexible</option>
+            </select>
+            {criterion.kind === 'weighted' ? <label className="flex items-center gap-2 text-xs text-muted-foreground">Weight <input aria-label={`Preference ${index + 1} weight`} type="number" min="1" max="5" step="1" className="h-8 w-16 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={criterion.weight} onChange={(event) => setCriteriaDraft((items) => items.map((item, itemIndex) => itemIndex === index && item.kind === 'weighted' ? { ...item, weight: Number(event.target.value) } : item))} /></label>
+              : criterion.kind === 'flexible' ? <input aria-label={`Preference ${index + 1} flexibility`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={criterion.flexibility} onChange={(event) => setCriteriaDraft((items) => items.map((item, itemIndex) => itemIndex === index && item.kind === 'flexible' ? { ...item, flexibility: event.target.value } : item))} placeholder="How flexible?" />
+                : <span className="self-center text-xs text-muted-foreground">Must be met</span>}
+            <Button variant="outline" size="sm" onClick={() => setCriteriaDraft((items) => items.filter((_, itemIndex) => itemIndex !== index))}>Remove</Button>
+          </div>)}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => setCriteriaDraft((items) => [...items, { id: crypto.randomUUID(), label: '', kind: 'weighted', weight: 3 }])}>Add preference</Button>
+            <Button size="sm" disabled={!preferences || !criteriaChanged} onClick={() => void proposeCriteria()}>Propose criteria changes</Button>
+          </div>
+          {criteriaError && <p role="alert" className="text-sm text-destructive">Could not create criteria proposal: {criteriaError}</p>}
+        </Card>
 
         <Card size="lg" className="space-y-4">
           <div>
@@ -207,7 +326,7 @@ export function MatchmakerAgentsPanel() {
             {busy ? 'Analyzing…' : selectedCandidateId ? 'Retry candidate analysis' : 'Save profile and analyze'}
           </Button>
           {candidateError && <p role="alert" className="text-sm text-destructive">{candidateError}</p>}
-          {selectedCandidate?.analysis && <CandidateAnalysis candidate={selectedCandidate} currentPreferenceVersionId={currentPreferences?.id} />}
+          {selectedCandidate && <CandidateAnalysis candidate={selectedCandidate} currentPreferenceVersionId={currentPreferences?.id} correctionDrafts={correctionDrafts} onCorrectionDraftChange={(factId, value) => setCorrectionDrafts((drafts) => ({ ...drafts, [factId]: value }))} onCorrectFact={(factId, value) => correctFact(factId, value)} />}
           {candidateStore && candidateStore.candidates.length > 0 && <div className="space-y-2">
             <h3 className="text-sm font-medium">Saved candidate profiles</h3>
             {candidateStore.candidates.map((candidate) => (
@@ -232,7 +351,13 @@ export function MatchmakerAgentsPanel() {
   );
 }
 
-function CandidateAnalysis({ candidate, currentPreferenceVersionId }: { candidate: MatchmakerCandidate; currentPreferenceVersionId?: string }) {
+function CandidateAnalysis({ candidate, currentPreferenceVersionId, correctionDrafts, onCorrectionDraftChange, onCorrectFact }: {
+  candidate: MatchmakerCandidate;
+  currentPreferenceVersionId?: string;
+  correctionDrafts: Record<string, string>;
+  onCorrectionDraftChange: (factId: string, value: string) => void;
+  onCorrectFact: (factId: string, value: string) => Promise<void>;
+}) {
   return (
     <div className="space-y-3 rounded-md border border-border p-3">
       <h3 className="font-medium">Evidence analysis · revision {candidate.evidenceRevision}</h3>
@@ -240,6 +365,7 @@ function CandidateAnalysis({ candidate, currentPreferenceVersionId }: { candidat
         Based on approved preference version {candidate.analysis.preferenceVersionId}
         {currentPreferenceVersionId && candidate.analysis.preferenceVersionId !== currentPreferenceVersionId ? ' · stale, reanalyze to use current criteria' : ''}
       </p>}
+      {!candidate.analysis && <p className="text-sm text-muted-foreground">No completed analysis for this evidence revision. Retry analysis when Ollama is available.</p>}
       {candidate.analysis?.findings.map((finding) => (
         <div key={finding.criterionId} className="space-y-1 border-t border-border pt-2">
           <p className="text-sm font-medium">{finding.status.replace('-', ' ')} · {finding.criterionId}</p>
@@ -250,9 +376,20 @@ function CandidateAnalysis({ candidate, currentPreferenceVersionId }: { candidat
       <div>
         <h4 className="text-sm font-medium">Extracted facts</h4>
         {candidate.facts.length > 0
-          ? <ul className="list-disc pl-5 text-sm">{candidate.facts.map((fact) => <li key={fact.id}><strong>{fact.label}:</strong> {fact.value} — “{fact.sourceExcerpt}”</li>)}</ul>
+          ? <div className="space-y-2">{candidate.facts.map((fact) => <div key={fact.id} className="space-y-1 border-t border-border pt-2">
+            <p className="text-sm"><strong>{fact.label}:</strong> {fact.value}</p>
+            <blockquote className="border-l-2 border-border pl-3 text-sm text-muted-foreground">“{fact.sourceExcerpt}”</blockquote>
+            <div className="flex flex-wrap gap-2">
+              <input aria-label={`Correct ${fact.label}`} className="h-8 min-w-48 flex-1 rounded-md border border-input bg-background px-2 text-sm" value={correctionDrafts[fact.id] ?? fact.value} onChange={(event) => onCorrectionDraftChange(fact.id, event.target.value)} />
+              <Button variant="outline" size="sm" disabled={(correctionDrafts[fact.id] ?? fact.value) === fact.value} onClick={() => void onCorrectFact(fact.id, correctionDrafts[fact.id] ?? fact.value)}>Save correction</Button>
+            </div>
+          </div>)}</div>
           : <p className="text-sm text-muted-foreground">No facts were extracted.</p>}
       </div>
+      {candidate.corrections.length > 0 && <div>
+        <h4 className="text-sm font-medium">Correction history</h4>
+        <ul className="list-disc pl-5 text-sm">{candidate.corrections.map((correction) => <li key={correction.id}>{correction.originalValue} → {correction.correctedValue}</li>)}</ul>
+      </div>}
       <div>
         <h4 className="text-sm font-medium">Missing information</h4>
         {candidate.unansweredQuestions.length > 0

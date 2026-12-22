@@ -24,10 +24,12 @@ import type { QueuedSessionMessage, SessionBusEvent, SessionIndexEntry, SessionS
 import { RowboatApiConfig } from './rowboat-account.js';
 import { RecommendationRowSchema, RecommendationSlot } from './recommendation-update.js';
 import {
+  MatchmakerCriterionSchema,
   MatchmakerCandidateAnalysisSchema,
   MatchmakerCandidateSchema,
   MatchmakerCandidateSourceSchema,
   MatchmakerCandidateStoreSchema,
+  MatchmakerProfileFactSchema,
   MatchmakerPreferenceProposalSchema,
   MatchmakerPreferenceStateSchema,
   MatchmakerPreferenceSuggestionSchema,
@@ -1219,6 +1221,18 @@ export const ipcSchemas = {
     req: z.null(),
     res: MatchmakerPreferenceStateSchema,
   },
+  'matchmaker:preferences:saveProfile': {
+    req: z.object({ facts: z.array(MatchmakerProfileFactSchema) }),
+    res: MatchmakerPreferenceStateSchema,
+  },
+  'matchmaker:preferences:proposeCriteria': {
+    req: z.object({
+      baseVersionId: z.string().min(1),
+      criteria: z.array(MatchmakerCriterionSchema),
+      rationale: z.string().optional(),
+    }),
+    res: MatchmakerPreferenceStateSchema,
+  },
   'matchmaker:preferences:propose': {
     req: z.object({ request: z.string().min(1) }),
     res: z.object({
@@ -1242,6 +1256,10 @@ export const ipcSchemas = {
   'matchmaker:candidates:analyze': {
     req: z.object({ candidateId: z.string().min(1) }),
     res: z.object({ candidate: MatchmakerCandidateSchema, analysis: MatchmakerCandidateAnalysisSchema, store: MatchmakerCandidateStoreSchema }),
+  },
+  'matchmaker:candidates:correctFact': {
+    req: z.object({ candidateId: z.string().min(1), factId: z.string().min(1), correctedValue: z.string() }),
+    res: MatchmakerCandidateStoreSchema,
   },
   'matchmaker:agents:strategize': {
     req: z.object({ candidates: z.array(MatchmakerStrategistCandidateSchema) }),
