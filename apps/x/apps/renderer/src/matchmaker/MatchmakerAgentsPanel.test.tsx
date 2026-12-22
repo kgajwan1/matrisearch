@@ -22,13 +22,17 @@ function emptyCandidateStore() {
   return { schemaVersion: 1 as const, candidates: [], assessments: [], reviewDecisions: [], feedback: [] };
 }
 
-it('keeps the saved profile available to retry when Gemma analysis fails', async () => {
+it.each([
+  { kind: 'jeevansathi', label: 'Jeevansathi', reference: 'https://www.jeevansathi.com/profile' },
+  { kind: 'shaadi', label: 'Shaadi.com', reference: 'https://www.shaadi.com/profile' },
+])('keeps the $label source available when Gemma analysis fails', async ({ kind, label, reference }) => {
+  const source = { kind, label: `User-provided text from ${label}`, reference };
   const candidate = {
     id: 'candidate-one',
     createdAt: '2026-12-20T00:00:00.000Z',
     updatedAt: '2026-12-20T00:00:00.000Z',
     originalProfile: 'Based in Seattle.',
-    source: { kind: 'manual', label: 'User entry' },
+    source,
     evidenceRevision: 1,
     facts: [],
     unansweredQuestions: [],
@@ -63,9 +67,15 @@ it('keeps the saved profile available to retry when Gemma analysis fails', async
   vi.stubGlobal('ipc', { invoke });
 
   const app = render(<MatchmakerAgentsPanel />);
+  fireEvent.change(app.getByLabelText('Profile source'), { target: { value: kind } });
+  fireEvent.change(app.getByLabelText('Profile source reference'), { target: { value: reference } });
   const profileInput = app.getByRole('textbox', { name: 'Candidate profile' });
   fireEvent.change(profileInput, { target: { value: candidate.originalProfile } });
   fireEvent.click(app.getByRole('button', { name: 'Save profile and analyze' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:create', {
+    originalProfile: candidate.originalProfile,
+    source,
+  }));
   expect(await app.findByRole('alert')).toHaveTextContent('Ollama is unavailable');
   expect(app.getByText(/No completed analysis for this evidence revision/)).toBeInTheDocument();
   expect(profileInput).toHaveValue(candidate.originalProfile);

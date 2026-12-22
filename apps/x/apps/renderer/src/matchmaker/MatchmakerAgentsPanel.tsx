@@ -15,6 +15,18 @@ import { Page, SectionTitle } from '@/components/kit/page';
 import { Textarea } from '@/components/kit/textarea';
 import { SettingsDialog } from '@/components/settings-dialog';
 
+const MATCHMAKER_INTAKE_SOURCES = {
+  manual: 'Other / manual entry',
+  jeevansathi: 'Jeevansathi',
+  shaadi: 'Shaadi.com',
+} as const;
+
+type MatchmakerIntakeSource = keyof typeof MATCHMAKER_INTAKE_SOURCES;
+
+function isMatchmakerIntakeSource(value: string): value is MatchmakerIntakeSource {
+  return Object.prototype.hasOwnProperty.call(MATCHMAKER_INTAKE_SOURCES, value);
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -47,6 +59,8 @@ export function MatchmakerAgentsPanel() {
   const [activeProposal, setActiveProposal] = useState<MatchmakerPreferenceProposal | null>(null);
   const [preferenceError, setPreferenceError] = useState('');
   const [candidateProfile, setCandidateProfile] = useState('');
+  const [candidateSource, setCandidateSource] = useState<MatchmakerIntakeSource>('manual');
+  const [candidateSourceReference, setCandidateSourceReference] = useState('');
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<MatchmakerCandidate | null>(null);
   const [candidateError, setCandidateError] = useState('');
@@ -171,9 +185,16 @@ export function MatchmakerAgentsPanel() {
     try {
       let candidateId = selectedCandidateId;
       if (!candidateId) {
+        const sourceLabel = candidateSource === 'manual'
+          ? 'User entry'
+          : `User-provided text from ${MATCHMAKER_INTAKE_SOURCES[candidateSource]}`;
         const candidate = await window.ipc.invoke('matchmaker:candidates:create', {
           originalProfile: candidateProfile,
-          source: { kind: 'manual', label: 'User entry' },
+          source: {
+            kind: candidateSource,
+            label: sourceLabel,
+            ...(candidateSourceReference.trim() ? { reference: candidateSourceReference.trim() } : {}),
+          },
         });
         candidateId = candidate.id;
         setSelectedCandidateId(candidate.id);
@@ -307,8 +328,36 @@ export function MatchmakerAgentsPanel() {
         <Card size="lg" className="space-y-4">
           <div>
             <SectionTitle size="sm">Candidate Analyst</SectionTitle>
-            <p className="text-sm text-muted-foreground">Paste a profile. The source is saved locally before analysis, so you can retry if Ollama is unavailable.</p>
+            <p className="text-sm text-muted-foreground">Paste profile text you are permitted to use. No automatic platform access is used; the source is saved locally before analysis.</p>
           </div>
+          <label className="block space-y-1 text-sm">
+            <span>Profile source</span>
+            <NativeSelect
+              aria-label="Profile source"
+              value={candidateSource}
+              onChange={(event) => {
+                const source = event.target.value;
+                setCandidateSource(isMatchmakerIntakeSource(source) ? source : 'manual');
+                setSelectedCandidateId(null);
+                setSelectedCandidate(null);
+              }}
+            >
+              {Object.entries(MATCHMAKER_INTAKE_SOURCES).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </NativeSelect>
+          </label>
+          <Input
+            aria-label="Profile source reference"
+            type="url"
+            placeholder="Profile URL (optional)"
+            value={candidateSourceReference}
+            onChange={(event) => {
+              setCandidateSourceReference(event.target.value);
+              setSelectedCandidateId(null);
+              setSelectedCandidate(null);
+            }}
+          />
           <Textarea
             aria-label="Candidate profile"
             rows={5}
@@ -330,9 +379,16 @@ export function MatchmakerAgentsPanel() {
             {candidateStore.candidates.map((candidate) => (
               <Card key={candidate.id} size="sm" className="flex flex-wrap items-center justify-between gap-2">
                 <p className="min-w-0 flex-1 truncate text-sm">{candidate.originalProfile}</p>
+                <p className="text-xs text-muted-foreground">
+                  {candidate.source.label}{candidate.source.reference ? ` · ${candidate.source.reference}` : ''}
+                </p>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => {
                   setSelectedCandidateId(candidate.id);
                   setCandidateProfile(candidate.originalProfile);
+                  setCandidateSource(isMatchmakerIntakeSource(candidate.source.kind)
+                    ? candidate.source.kind
+                    : 'manual');
+                  setCandidateSourceReference(candidate.source.reference ?? '');
                   setSelectedCandidate(candidate);
                 }}>Select to retry</Button>
               </Card>
