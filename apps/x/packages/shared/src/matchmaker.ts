@@ -179,3 +179,37 @@ export type MatchmakerCandidateAssessment = z.infer<typeof MatchmakerCandidateAs
 export type MatchmakerReviewDecision = z.infer<typeof MatchmakerReviewDecisionSchema>;
 export type MatchmakerReviewFeedback = z.infer<typeof MatchmakerReviewFeedbackSchema>;
 export type MatchmakerCandidateStore = z.infer<typeof MatchmakerCandidateStoreSchema>;
+
+export function matchmakerSourceFromProfileUrl(rawUrl: string): MatchmakerCandidateSource | null {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:') return null;
+
+  const hostname = url.hostname.toLowerCase();
+  const jeevansathi = hostname === 'jeevansathi.com' || hostname.endsWith('.jeevansathi.com');
+  const shaadi = hostname === 'shaadi.com' || hostname.endsWith('.shaadi.com');
+  if (!jeevansathi && !shaadi) return null;
+
+  const pathname = url.pathname.toLowerCase();
+  const profileIdInUrl = Array.from(url.searchParams.keys())
+    .some((key) => ['profileid', 'profile_id'].includes(key.toLowerCase()))
+    || /(?:^|\/)profileid(?:\/|$)/.test(pathname);
+  const jeevansathiProfile = jeevansathi
+    && /^\/(?:profile\/|p\/)?matrimonial(?:-matrimony)?-[^/]+\/?$/.test(pathname);
+  const shaadiReservedProfileRoutes = new Set([
+    'edit', 'login', 'me', 'my-profile', 'my-shaadi', 'registration', 'requests', 'response', 'search', 'search.php', 'settings',
+  ]);
+  const shaadiProfile = shaadi && (
+    profileIdInUrl
+    || (pathname.startsWith('/profile/') && !shaadiReservedProfileRoutes.has(pathname.split('/')[2] ?? ''))
+  );
+  if (!jeevansathiProfile && !shaadiProfile) return null;
+
+  return jeevansathi
+    ? { kind: 'jeevansathi', label: 'Jeevansathi profile screenshot', reference: url.href }
+    : { kind: 'shaadi', label: 'Shaadi.com profile screenshot', reference: url.href };
+}

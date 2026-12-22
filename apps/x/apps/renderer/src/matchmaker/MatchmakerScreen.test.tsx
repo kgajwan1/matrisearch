@@ -3,7 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MatchmakerScreen } from './MatchmakerScreen';
 
 vi.mock('@/components/browser-pane/BrowserPane', () => ({
-  BrowserPane: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Close browser</button>,
+  BrowserPane: ({ onClose, matchmakerAutoCapture }: { onClose: () => void; matchmakerAutoCapture?: boolean }) => (
+    <button data-matchmaker-auto-capture={matchmakerAutoCapture ? 'enabled' : 'disabled'} onClick={onClose}>Close browser</button>
+  ),
 }));
 vi.mock('./MatchmakerAgentsPanel', () => ({
   MatchmakerAgentsPanel: () => <h1>Live Matchmaker agents</h1>,
@@ -16,7 +18,9 @@ it.each([['Shaadi.com', 'https://www.shaadi.com/'], ['Jeevansathi.com', 'https:/
   vi.stubGlobal('ipc', { invoke });
   const app = render(<MatchmakerScreen />);
   fireEvent.click(app.getByRole('button', { name: `Open ${name}` }));
-  fireEvent.click(await app.findByRole('button', { name: 'Close browser' }));
+  const browser = await app.findByRole('button', { name: 'Close browser' });
+  expect(browser).toHaveAttribute('data-matchmaker-auto-capture', 'enabled');
+  fireEvent.click(browser);
   expect(invoke).toHaveBeenCalledWith('browser:newTab', { url });
   expect(app.getByTitle('Cairn: Ranked dashboard')).toBeInTheDocument();
 });

@@ -43,6 +43,21 @@ describe("generateObjectSafe", () => {
         expect(result.usage?.totalTokens).toBe(2);
     });
 
+    it("accepts image content in user messages", async () => {
+        const result = await generateObjectSafe({
+            model: fakeModel(['{"ids":["profile-text"]}']),
+            messages: [{
+                role: "user",
+                content: [
+                    { type: "text", text: "Transcribe this profile." },
+                    { type: "file", data: new Uint8Array([1, 2, 3]), mediaType: "image/png" },
+                ],
+            }],
+            schema: Schema,
+        });
+        expect(result.object).toEqual({ ids: ["profile-text"] });
+    });
+
     it("salvages JSON wrapped in prose and think blocks", async () => {
         const result = await generateObjectSafe({
             model: fakeModel([

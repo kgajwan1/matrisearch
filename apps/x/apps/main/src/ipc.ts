@@ -65,6 +65,7 @@ import { getDefaultModelAndProvider } from '@x/core/dist/models/defaults.js';
 import * as matchmakerAgents from '@x/core/dist/matchmaker/agents.js';
 import * as matchmakerCandidates from '@x/core/dist/matchmaker/candidates.js';
 import * as matchmakerPreferences from '@x/core/dist/matchmaker/preferences.js';
+import { browserViewManager } from './browser/view.js';
 import { isSignedIn } from '@x/core/dist/account/account.js';
 import type { IModelConfigRepo } from '@x/core/dist/models/repo.js';
 import type { IOAuthRepo } from '@x/core/dist/auth/repo.js';
@@ -1791,6 +1792,10 @@ export function setupIpcHandlers() {
     },
     'matchmaker:candidates:create': async (_event, args) => {
       return matchmakerCandidates.createMatchmakerCandidate(args);
+    },
+    'matchmaker:candidates:importBrowserProfile': async (_event, args) => {
+      const capture = await browserViewManager.captureMatchmakerProfile(args.tabId);
+      return await matchmakerAgents.importMatchmakerCandidateScreenshot(capture);
     },
     'matchmaker:candidates:analyze': async (_event, args) => {
       return await matchmakerAgents.runMatchmakerCandidateAnalyst(args.candidateId);

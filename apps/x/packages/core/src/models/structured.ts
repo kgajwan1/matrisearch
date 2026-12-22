@@ -4,6 +4,7 @@ import {
     type JSONValue,
     type LanguageModel,
     type LanguageModelUsage,
+    type ModelMessage,
 } from "ai";
 import type { z } from "zod";
 import { PrefixLogger } from "@x/shared";
@@ -12,10 +13,9 @@ const log = new PrefixLogger("StructuredOutput");
 
 const NO_JSON = Symbol("no-json");
 
-export interface GenerateObjectSafeOptions<T> {
+export type GenerateObjectSafeOptions<T> = {
     model: LanguageModel;
     system?: string;
-    prompt: string;
     schema: z.ZodType<T>;
     /**
      * Retry once with a reinforced JSON-only instruction when the first
@@ -33,7 +33,7 @@ export interface GenerateObjectSafeOptions<T> {
         providerOptions?: Record<string, Record<string, JSONValue>>;
         maxOutputTokens?: number;
     };
-}
+} & ({ prompt: string; messages?: never } | { prompt?: never; messages: ModelMessage[] });
 
 export interface GenerateObjectSafeResult<T> {
     object: T;
@@ -51,11 +51,12 @@ export interface GenerateObjectSafeResult<T> {
 export async function generateObjectSafe<T>(
     options: GenerateObjectSafeOptions<T>,
 ): Promise<GenerateObjectSafeResult<T>> {
+    const input = options.messages ? { messages: options.messages } : { prompt: options.prompt };
     try {
         const result = await generateObject({
             model: options.model,
             ...(options.system ? { instructions: options.system } : {}),
-            prompt: options.prompt,
+            ...input,
             schema: options.schema,
             ...(options.generateOptions ?? {}),
         });
@@ -80,7 +81,7 @@ export async function generateObjectSafe<T>(
             const result = await generateObject({
                 model: options.model,
                 instructions: system,
-                prompt: options.prompt,
+                ...input,
                 schema: options.schema,
                 ...(options.generateOptions ?? {}),
             });

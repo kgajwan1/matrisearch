@@ -70,7 +70,7 @@ export function MatchmakerScreen() {
       </label>}
     </header>
     {error && <p role="alert" className="px-4 py-1 text-destructive">{error}</p>}
-    {browserOpen ? <BrowserPane onClose={() => setBrowserOpen(false)} /> : agentsOpen ? <MatchmakerAgentsPanel /> : <iframe ref={frame} key={screen} title={`Cairn: ${screens[screen]}`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} className="block min-h-0 w-full flex-1 border-0" />}
-    <footer className="border-t border-border px-4 py-1 text-xs text-muted-foreground">{browserOpen ? 'Live website. Sign in directly with the platform. No profiles are imported.' : agentsOpen ? 'Live Gemma analysis uses the selected Ollama model. Compatibility scoring and ranking remain unconnected.' : 'Fictional profiles. Gemma, scoring, imports and saving are simulated. Dimmed controls are illustrative.'}</footer>
+    {browserOpen ? <BrowserPane onClose={() => setBrowserOpen(false)} matchmakerAutoCapture /> : agentsOpen ? <MatchmakerAgentsPanel /> : <iframe ref={frame} key={screen} title={`Cairn: ${screens[screen]}`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} className="block min-h-0 w-full flex-1 border-0" />}
+    <footer className="border-t border-border px-4 py-1 text-xs text-muted-foreground">{browserOpen ? 'Live website. Sign in directly; opt in to automatically capture supported profile pages for local parsing.' : agentsOpen ? 'Live Gemma analysis uses the selected Ollama model. Compatibility scoring and ranking remain unconnected.' : 'Fictional profiles. Gemma, scoring, imports and saving are simulated. Dimmed controls are illustrative.'}</footer>
   </main>;
 }

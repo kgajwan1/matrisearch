@@ -130,6 +130,43 @@ describe('Matchmaker agents', () => {
     expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(2);
   });
 
+  it('transcribes a permitted platform profile screenshot with the local model and stores its source', async () => {
+    mocks.generated = { profileText: 'Name: Example\nLocation: Seattle' };
+    const agents = await loadAgents();
+    const image = new Uint8Array([1, 2, 3]);
+
+    const result = await agents.importMatchmakerCandidateScreenshot({
+      url: 'https://www.shaadi.com/profile?profileid=example',
+      image,
+    });
+
+    expect(result.candidate).toMatchObject({
+      originalProfile: 'Name: Example\nLocation: Seattle',
+      source: {
+        kind: 'shaadi',
+        label: 'Shaadi.com profile screenshot',
+        reference: 'https://www.shaadi.com/profile?profileid=example',
+      },
+    });
+    expect(mocks.generateObjectSafe).toHaveBeenCalledWith(expect.objectContaining({
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Transcribe the visible candidate profile from this screenshot.' },
+          { type: 'file', data: image, mediaType: 'image/png' },
+        ],
+      }],
+    }));
+    const duplicate = await agents.importMatchmakerCandidateScreenshot({
+      url: 'https://www.shaadi.com/profile?profileid=example',
+      image,
+    });
+    expect(duplicate.candidate.id).toBe(result.candidate.id);
+    expect(mocks.generateObjectSafe).toHaveBeenCalledOnce();
+    await expect(agents.importMatchmakerCandidateScreenshot({ url: 'https://www.shaadi.com/login', image }))
+      .rejects.toThrow(/only supports profile pages/);
+  });
+
   it('marks absent criteria evidence as unknown instead of inventing an answer', async () => {
     const preferences = await import('./preferences.js');
     const criteria = [{ id: 'smoker', label: 'Does not smoke', kind: 'deal-breaker' as const }];

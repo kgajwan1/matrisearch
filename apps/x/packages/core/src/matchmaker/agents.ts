@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import type { ModelMessage } from 'ai';
 import {
   MatchmakerCandidateAnalysisSchema,
   MatchmakerCandidateFactSchema,
@@ -8,6 +9,7 @@ import {
   MatchmakerPreferenceSuggestionSchema,
   MatchmakerStrategistCandidateSchema,
   MatchmakerStrategistRecommendationSchema,
+  matchmakerSourceFromProfileUrl,
   type MatchmakerCandidate,
   type MatchmakerCandidateAnalysis,
   type MatchmakerCandidateStore,
@@ -88,9 +90,16 @@ export async function getMatchmakerModelStatus(): Promise<MatchmakerModelStatus>
 async function generateStructured<T>(input: {
   subUseCase: string;
   system: string;
-  prompt: string;
+  prompt?: string;
+  messages?: ModelMessage[];
   schema: z.ZodType<T>;
 }) {
+  if (input.prompt === undefined && input.messages === undefined) {
+    throw new Error('Structured Matchmaker generation requires a prompt or messages.');
+  }
+  const promptInput: { prompt: string } | { messages: ModelMessage[] } = input.messages
+    ? { messages: input.messages }
+    : { prompt: input.prompt ?? '' };
   const selected = await configuredGemma();
   const model = createLanguageModel(selected.provider, selected.id);
   const generateOptions = await directCallReasoningOptions(selected.provider.flavor, selected.id, selected.effort ?? 'low');
@@ -98,7 +107,7 @@ async function generateStructured<T>(input: {
     generateObjectSafe({
       model,
       system: input.system,
-      prompt: input.prompt,
+      ...promptInput,
       schema: input.schema,
       retry: true,
       generateOptions,
@@ -214,6 +223,40 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
   const updatedCandidate = nextStore.candidates.find((item) => item.id === candidate.id);
   if (!updatedCandidate) throw new Error(`Candidate disappeared after analysis: ${candidate.id}`);
   return { candidate: MatchmakerCandidateSchema.parse(updatedCandidate), analysis, store: nextStore };
+}
+
+export async function importMatchmakerCandidateScreenshot(input: {
+  url: string;
+  image: Uint8Array;
+}): Promise<{ candidate: MatchmakerCandidate; store: MatchmakerCandidateStore }> {
+  const source = matchmakerSourceFromProfileUrl(input.url);
+  if (!source) throw new Error('Automatic Matchmaker intake only supports profile pages from Jeevansathi and Shaadi.com.');
+  if (input.image.length === 0) throw new Error('The browser screenshot is empty.');
+  const currentStore = candidatesStore.loadMatchmakerCandidateStore();
+  const existingCandidate = currentStore.candidates.find((candidate) => candidate.source.reference === source.reference);
+  if (existingCandidate) return { candidate: existingCandidate, store: currentStore };
+
+  const result = await generateStructured({
+    subUseCase: 'matchmaker_profile_screenshot_transcription',
+    system: [
+      'Transcribe the visible candidate profile in the supplied screenshot into plain text.',
+      'Preserve names, labels, values, and wording as shown. Do not infer, summarize, or add information.',
+      'Exclude browser chrome, site navigation, advertisements, and unrelated profiles.',
+      'If no candidate profile is clearly visible, return an empty profileText.',
+    ].join(' '),
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Transcribe the visible candidate profile from this screenshot.' },
+        { type: 'file', data: input.image, mediaType: 'image/png' },
+      ],
+    }],
+    schema: z.object({ profileText: z.string() }),
+  });
+  if (!result.profileText.trim()) throw new Error('No candidate profile text was detected in the screenshot.');
+
+  const candidate = candidatesStore.createMatchmakerCandidate({ originalProfile: result.profileText, source });
+  return { candidate, store: candidatesStore.loadMatchmakerCandidateStore() };
 }
 
 export async function runMatchmakerStrategist(

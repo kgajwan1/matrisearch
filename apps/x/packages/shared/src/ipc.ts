@@ -1253,6 +1253,10 @@ export const ipcSchemas = {
     req: z.object({ originalProfile: z.string().min(1), source: MatchmakerCandidateSourceSchema }),
     res: MatchmakerCandidateSchema,
   },
+  'matchmaker:candidates:importBrowserProfile': {
+    req: z.object({ tabId: z.string().min(1) }),
+    res: z.object({ candidate: MatchmakerCandidateSchema, store: MatchmakerCandidateStoreSchema }),
+  },
   'matchmaker:candidates:analyze': {
     req: z.object({ candidateId: z.string().min(1) }),
     res: z.object({ candidate: MatchmakerCandidateSchema, analysis: MatchmakerCandidateAnalysisSchema, store: MatchmakerCandidateStoreSchema }),

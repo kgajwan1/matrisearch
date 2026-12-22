@@ -20,6 +20,7 @@ declare module 'react' {
 }
 
 import type { DisplayMediaRequest, DisplayMediaSource, HttpAuthRequest } from '@x/shared/dist/browser-control.js'
+import { matchmakerSourceFromProfileUrl } from '@x/shared/dist/matchmaker.js'
 
 import { BrowserTabRail } from '@/components/browser-pane/browser-tab-rail'
 import { closeOtherBrowserTabs } from '@/components/browser-pane/browser-tab-actions'
@@ -86,6 +87,7 @@ const BLOCKING_OVERLAY_SLOTS = new Set([
 interface BrowserPaneProps {
   onClose: () => void
   forceHidden?: boolean
+  matchmakerAutoCapture?: boolean
 }
 
 const getActiveTab = (state: BrowserState) =>
@@ -290,9 +292,10 @@ function BrowserScreenSharePickerDialog({
   )
 }
 
-export function BrowserPane({ onClose, forceHidden = false }: BrowserPaneProps) {
+export function BrowserPane({ onClose, forceHidden = false, matchmakerAutoCapture = false }: BrowserPaneProps) {
   const [state, setState] = useState<BrowserState>(EMPTY_STATE)
   const [addressValue, setAddressValue] = useState('')
+  const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(() => localStorage.getItem('matchmaker:autoCapture') === '1')
   const [authQueue, setAuthQueue] = useState<HttpAuthRequest[]>([])
   const [displayMediaQueue, setDisplayMediaQueue] = useState<DisplayMediaRequest[]>([])
   // The vertical-tabs rail: starts collapsed, opens on an explicit click on
@@ -301,12 +304,27 @@ export function BrowserPane({ onClose, forceHidden = false }: BrowserPaneProps) 
   const [railOpen, setRailOpen] = useState(() => localStorage.getItem('browser:railOpen') === '1')
 
   const activeTabIdRef = useRef<string | null>(null)
+  const capturedProfileUrlsRef = useRef(new Set<string>())
   const addressFocusedRef = useRef(false)
   const viewportRef = useRef<HTMLDivElement>(null)
   const lastBoundsRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null)
   const viewVisibleRef = useRef(false)
 
   const activeTab = getActiveTab(state)
+
+  useEffect(() => {
+    if (!matchmakerAutoCapture || !autoCaptureEnabled || !activeTab || activeTab.loading) return
+    const source = matchmakerSourceFromProfileUrl(activeTab.url)
+    if (!source || capturedProfileUrlsRef.current.has(activeTab.url)) return
+
+    capturedProfileUrlsRef.current.add(activeTab.url)
+    void window.ipc.invoke('matchmaker:candidates:importBrowserProfile', { tabId: activeTab.id })
+      .then(() => toast.success(`${source.label.replace(' profile screenshot', '')} profile captured`))
+      .catch((error) => {
+        capturedProfileUrlsRef.current.delete(activeTab.url)
+        toast.error(error instanceof Error ? error.message : 'Could not capture the profile screenshot')
+      })
+  }, [activeTab, autoCaptureEnabled, matchmakerAutoCapture])
 
   const applyState = useCallback((next: BrowserState) => {
     const previousActiveTabId = activeTabIdRef.current
@@ -703,6 +721,20 @@ export function BrowserPane({ onClose, forceHidden = false }: BrowserPaneProps) 
               autoCapitalize="off"
             />
           </form>
+          {matchmakerAutoCapture && (
+            <label className="flex shrink-0 items-center gap-1 text-xs" title="Capture supported profile pages you visit and parse them with local Gemma.">
+              <Checkbox
+                aria-label="Automatically capture Matchmaker profile pages"
+                checked={autoCaptureEnabled}
+                onChange={(event) => {
+                  const enabled = event.target.checked
+                  localStorage.setItem('matchmaker:autoCapture', enabled ? '1' : '0')
+                  setAutoCaptureEnabled(enabled)
+                }}
+              />
+              Auto-import profiles
+            </label>
+          )}
           <browser-action-list
             partition="persist:rowboat-browser"
             alignment="bottom right"
