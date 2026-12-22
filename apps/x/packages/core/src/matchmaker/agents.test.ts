@@ -148,6 +148,9 @@ describe('Matchmaker agents', () => {
         reference: 'https://www.shaadi.com/profile?profileid=example',
       },
     });
+    const screenshotPath = result.candidate.sourceScreenshotPath;
+    if (!screenshotPath) throw new Error('Expected the imported screenshot path to be saved.');
+    expect(await fs.readFile(path.join(tmpDir, screenshotPath))).toEqual(Buffer.from(image));
     const candidateStore = await import('./candidates.js');
     expect(candidateStore.loadMatchmakerCandidateStore().candidates).toContainEqual(result.candidate);
     expect(mocks.generateObjectSafe).toHaveBeenCalledWith(expect.objectContaining({

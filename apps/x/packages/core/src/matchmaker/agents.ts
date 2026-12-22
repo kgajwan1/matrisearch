@@ -255,7 +255,11 @@ export async function importMatchmakerCandidateScreenshot(input: {
   });
   if (!result.profileText.trim()) throw new Error('No candidate profile text was detected in the screenshot.');
 
-  const candidate = candidatesStore.createMatchmakerCandidate({ originalProfile: result.profileText, source });
+  const candidate = candidatesStore.createMatchmakerCandidate({
+    originalProfile: result.profileText,
+    source,
+    screenshot: input.image,
+  });
   return { candidate, store: candidatesStore.loadMatchmakerCandidateStore() };
 }
 

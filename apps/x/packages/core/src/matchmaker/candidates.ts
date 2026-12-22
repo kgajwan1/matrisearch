@@ -24,6 +24,7 @@ import { WorkDir } from '../config/config.js';
 import { loadMatchmakerPreferenceState } from './preferences.js';
 
 const STORE_PATH = path.join(WorkDir, 'config', 'matchmaker-candidates.json');
+const SCREENSHOT_RELATIVE_DIR = path.join('config', 'matchmaker-candidate-screenshots');
 const EMPTY_STORE: MatchmakerCandidateStore = {
   schemaVersion: 1,
   candidates: [],
@@ -82,7 +83,20 @@ function writeStore(store: MatchmakerCandidateStore): MatchmakerCandidateStore {
     fs.rmSync(tempPath, { force: true });
     throw error;
   }
+
   return validated;
+}
+
+function writeCandidateScreenshot(screenshotPath: string, image: Uint8Array): void {
+  fs.mkdirSync(path.dirname(screenshotPath), { recursive: true, mode: 0o700 });
+  const tempPath = `${screenshotPath}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tempPath, image, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tempPath, screenshotPath);
+  } catch (error) {
+    fs.rmSync(tempPath, { force: true });
+    throw error;
+  }
 }
 
 function findCandidate(store: MatchmakerCandidateStore, candidateId: string): MatchmakerCandidate {
@@ -98,16 +112,22 @@ export function loadMatchmakerCandidateStore(): MatchmakerCandidateStore {
 export function createMatchmakerCandidate(input: {
   originalProfile: string;
   source: MatchmakerCandidateSource;
+  screenshot?: Uint8Array;
   facts?: MatchmakerCandidateFact[];
   unansweredQuestions?: MatchmakerCandidateQuestion[];
 }): MatchmakerCandidate {
   const now = new Date().toISOString();
+  const id = randomUUID();
+  const sourceScreenshotPath = input.screenshot
+    ? path.join(SCREENSHOT_RELATIVE_DIR, `${id}.png`)
+    : undefined;
   const candidate = MatchmakerCandidateSchema.parse({
-    id: randomUUID(),
+    id,
     createdAt: now,
     updatedAt: now,
     originalProfile: input.originalProfile,
     source: MatchmakerCandidateSourceSchema.parse(input.source),
+    ...(sourceScreenshotPath ? { sourceScreenshotPath } : {}),
     evidenceRevision: 1,
     facts: (input.facts ?? []).map((fact) => MatchmakerCandidateFactSchema.parse(fact)),
     unansweredQuestions: (input.unansweredQuestions ?? []).map((question) => MatchmakerCandidateQuestionSchema.parse(question)),
@@ -120,8 +140,16 @@ export function createMatchmakerCandidate(input: {
     corrections: [],
   });
   const store = readStore();
+  if (sourceScreenshotPath && input.screenshot) {
+    writeCandidateScreenshot(path.join(WorkDir, sourceScreenshotPath), input.screenshot);
+  }
   store.candidates.push(candidate);
-  writeStore(store);
+  try {
+    writeStore(store);
+  } catch (error) {
+    if (sourceScreenshotPath) fs.rmSync(path.join(WorkDir, sourceScreenshotPath), { force: true });
+    throw error;
+  }
   return candidate;
 }
 

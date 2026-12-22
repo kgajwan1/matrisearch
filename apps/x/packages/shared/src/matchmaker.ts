@@ -97,6 +97,7 @@ export const MatchmakerCandidateSchema = z.object({
   updatedAt: z.string().datetime(),
   originalProfile: z.string().min(1),
   source: MatchmakerCandidateSourceSchema,
+  sourceScreenshotPath: z.string().min(1).optional(),
   evidenceRevision: z.number().int().positive(),
   facts: z.array(MatchmakerCandidateFactSchema),
   unansweredQuestions: z.array(MatchmakerCandidateQuestionSchema),
