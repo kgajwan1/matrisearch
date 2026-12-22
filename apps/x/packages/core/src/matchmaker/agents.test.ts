@@ -130,7 +130,7 @@ describe('Matchmaker agents', () => {
     expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(2);
   });
 
-  it('transcribes a permitted platform profile screenshot with the local model and stores its source', async () => {
+  it('reads a profile screenshot and persists the candidate with its source', async () => {
     mocks.generated = { profileText: 'Name: Example\nLocation: Seattle' };
     const agents = await loadAgents();
     const image = new Uint8Array([1, 2, 3]);
@@ -148,6 +148,8 @@ describe('Matchmaker agents', () => {
         reference: 'https://www.shaadi.com/profile?profileid=example',
       },
     });
+    const candidateStore = await import('./candidates.js');
+    expect(candidateStore.loadMatchmakerCandidateStore().candidates).toContainEqual(result.candidate);
     expect(mocks.generateObjectSafe).toHaveBeenCalledWith(expect.objectContaining({
       messages: [{
         role: 'user',

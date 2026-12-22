@@ -9,7 +9,7 @@ import type {
   DisplayMediaRequest,
   HttpAuthRequest,
 } from '@x/shared/dist/browser-control.js';
-import { matchmakerSourceFromProfileUrl } from '@x/shared/dist/matchmaker.js';
+import { captureMatchmakerProfileScreenshot } from '@x/shared/dist/matchmaker-browser.js';
 import { normalizeNavigationTarget } from './navigation.js';
 import { buildBrowserContextMenu } from './context-menu.js';
 import {
@@ -1250,23 +1250,10 @@ export class BrowserViewManager extends EventEmitter {
   async captureMatchmakerProfile(tabId: string): Promise<{ url: string; image: Uint8Array }> {
     const tab = this.tabs.get(tabId);
     if (!tab) throw new Error('The browser tab is no longer available.');
-    const webContents = tab.view.webContents;
-    if (webContents.isDestroyed()) throw new Error('The browser tab is no longer available.');
-    await this.waitForWebContentsSettle(tab);
-    if (webContents.isDestroyed() || webContents.isLoading()) throw new Error('The profile page is still loading.');
-    const url = webContents.getURL();
-    if (!matchmakerSourceFromProfileUrl(url)) {
-      throw new Error('Automatic capture is limited to profile pages from Jeevansathi and Shaadi.com.');
-    }
-    const image = await webContents.capturePage();
-    if (webContents.isDestroyed() || webContents.getURL() !== url) {
-      throw new Error('The browser page changed during capture; nothing was imported.');
-    }
-    const png = image.toPNG();
-    if (png.byteLength === 0 || png.byteLength > 8 * 1024 * 1024) {
-      throw new Error('The profile screenshot is empty or too large to process.');
-    }
-    return { url, image: new Uint8Array(png) };
+    return captureMatchmakerProfileScreenshot(
+      tab.view.webContents,
+      () => this.waitForWebContentsSettle(tab),
+    );
   }
 
   getTabIdForWebContents(wc: WebContents): string | null {

@@ -20,25 +20,33 @@ function browserState(url: string) {
 
 function stubBrowser(url: string) {
   const state = browserState(url);
+  const listeners = new Map<string, (payload: unknown) => void>();
   const invoke = vi.fn(async (channel: string) => channel === 'browser:getState' ? state : { ok: true });
-  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const on = vi.fn((channel: string, listener: (payload: unknown) => void) => {
+    listeners.set(channel, listener);
+    return () => listeners.delete(channel);
+  });
+  vi.stubGlobal('ipc', { invoke, on });
   vi.stubGlobal('electronUtils', { getZoomFactor: () => 1 });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
-  return invoke;
+  return { invoke, emit: (channel: string, payload: unknown) => listeners.get(channel)?.(payload) };
 }
 
 it('does not auto-capture until the user opts in', async () => {
-  const invoke = stubBrowser('https://www.shaadi.com/profile?profileid=abc');
+  const { invoke } = stubBrowser('https://www.shaadi.com/profile?profileid=abc');
   render(<BrowserPane onClose={() => undefined} matchmakerAutoCapture />);
 
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('browser:getState', null));
   expect(invoke).not.toHaveBeenCalledWith('matchmaker:candidates:importBrowserProfile', expect.anything());
 });
 
-it('captures a supported profile automatically after the opt-in is persisted', async () => {
+it('navigates from the platform site to a profile and captures it after opt-in', async () => {
   localStorage.setItem('matchmaker:autoCapture', '1');
-  const invoke = stubBrowser('https://www.jeevansathi.com/profile/matrimonial-123');
+  const { invoke, emit } = stubBrowser('https://www.shaadi.com/');
   render(<BrowserPane onClose={() => undefined} matchmakerAutoCapture />);
 
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('browser:getState', null));
+  expect(invoke).not.toHaveBeenCalledWith('matchmaker:candidates:importBrowserProfile', expect.anything());
+  emit('browser:didUpdateState', browserState('https://www.shaadi.com/profile?profileid=abc'));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importBrowserProfile', { tabId: 'tab-one' }));
 });
