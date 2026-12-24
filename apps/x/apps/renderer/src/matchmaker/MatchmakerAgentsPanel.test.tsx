@@ -80,7 +80,7 @@ it.each([
   expect(app.getByText(/No completed analysis for this evidence revision/)).toBeInTheDocument();
   expect(profileInput).toHaveValue(candidate.originalProfile);
 
-  fireEvent.click(app.getByRole('button', { name: 'Retry candidate analysis' }));
+  fireEvent.click(app.getByRole('button', { name: 'Analyze candidate' }));
   await waitFor(() => expect(app.getByText('Would they relocate?')).toBeInTheDocument());
   expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:analyze', { candidateId: candidate.id });
 });
@@ -166,7 +166,7 @@ it('corrects a candidate fact and displays the corrected value', async () => {
   vi.stubGlobal('ipc', { invoke });
 
   const app = render(<MatchmakerAgentsPanel />);
-  fireEvent.click(await app.findByRole('button', { name: 'Select to retry' }));
+  fireEvent.click(await app.findByRole('button', { name: 'Select to review' }));
   fireEvent.change(app.getByLabelText('Correct Location'), { target: { value: 'Portland' } });
   fireEvent.click(app.getByRole('button', { name: 'Save correction' }));
 
@@ -176,4 +176,36 @@ it('corrects a candidate fact and displays the corrected value', async () => {
   expect(await app.findByText('Location:')).toBeInTheDocument();
   expect(app.getByText('Portland', { exact: true })).toBeInTheDocument();
   expect(app.getByText(/Correction history/)).toBeInTheDocument();
+});
+
+it('shows the saved screenshot and full transcript for an imported candidate', async () => {
+  const candidate = {
+    id: 'candidate-shaadi',
+    createdAt: '2026-12-22T00:00:00.000Z',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+    originalProfile: 'Profile ID: Example\nAge: 28 years\nLocation: Mississauga, Canada',
+    source: { kind: 'shaadi', label: 'Shaadi.com profile screenshot', reference: 'https://my.shaadi.com/profile?profileid=example' },
+    sourceScreenshotPath: 'config/matchmaker-candidate-screenshots/candidate-shaadi.png',
+    evidenceRevision: 1,
+    facts: [],
+    unansweredQuestions: [],
+    evidenceRevisions: [{ revision: 1, createdAt: '2026-12-22T00:00:00.000Z', facts: [], unansweredQuestions: [] }],
+    corrections: [],
+  };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma4:12b' };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return { ...emptyCandidateStore(), candidates: [candidate] };
+    if (channel === 'matchmaker:candidates:getScreenshot') return { dataUrl: 'data:image/png;base64,dGVzdA==' };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke });
+
+  const app = render(<MatchmakerAgentsPanel />);
+  expect(await app.findByAltText('Saved profile screenshot')).toHaveAttribute('src', 'data:image/png;base64,dGVzdA==');
+  expect(app.getByText('Read full captured profile')).toBeInTheDocument();
+  // The profile appears twice by design: a clamped preview and the full transcript.
+  expect(app.getAllByText(/Age: 28 years/)).toHaveLength(2);
+  expect(app.getAllByText(/Location: Mississauga, Canada/)).toHaveLength(2);
+  expect(app.getByRole('button', { name: 'Select to analyze' })).toBeInTheDocument();
 });

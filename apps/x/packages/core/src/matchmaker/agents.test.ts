@@ -153,6 +153,7 @@ describe('Matchmaker agents', () => {
     expect(await fs.readFile(path.join(tmpDir, screenshotPath))).toEqual(Buffer.from(image));
     const candidateStore = await import('./candidates.js');
     expect(candidateStore.loadMatchmakerCandidateStore().candidates).toContainEqual(result.candidate);
+    expect(candidateStore.loadMatchmakerCandidateScreenshot(result.candidate.id)).toEqual(image);
     expect(mocks.generateObjectSafe).toHaveBeenCalledWith(expect.objectContaining({
       messages: [{
         role: 'user',

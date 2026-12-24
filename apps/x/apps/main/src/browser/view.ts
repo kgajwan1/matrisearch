@@ -1,6 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { BrowserWindow, Menu, WebContentsView, clipboard, desktopCapturer, session, shell, type Session, type WebContents } from 'electron';
+import { BrowserWindow, Menu, app, WebContentsView, clipboard, desktopCapturer, session, shell, type Session, type WebContents } from 'electron';
 import type {
   BrowserPageElement,
   BrowserPageSnapshot,
@@ -9,7 +11,7 @@ import type {
   DisplayMediaRequest,
   HttpAuthRequest,
 } from '@x/shared/dist/browser-control.js';
-import { captureMatchmakerProfileScreenshot } from '@x/shared/dist/matchmaker-browser.js';
+import { MatchmakerSkipLink, captureMatchmakerProfileScreenshot, runMatchmakerCrawl } from '@x/shared/dist/matchmaker-browser.js';
 import { normalizeNavigationTarget } from './navigation.js';
 import { buildBrowserContextMenu } from './context-menu.js';
 import {
@@ -142,6 +144,22 @@ async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+
+// 2026-12-24: "is the profile really on screen" — known section present
+// (Shaadi) or enough text elsewhere, no visible spinner, images decoded.
+// Shared by the crawl's wait-after-load and the full-page capture's
+// re-check after scrolling (Shaadi sometimes re-renders mid-scroll).
+class MatchmakerNotReadyError extends Error {}
+
+const PROFILE_READY_JS = `(() => {
+                const text = document.body?.innerText ?? '';
+                const word = /(^|[\\s_-])(loader|spinner|loading)([\\s_-]|$)/i;
+                const spinner = Array.from(document.querySelectorAll('[class], [role="progressbar"]'))
+                  .some((el) => (el.getAttribute('role') === 'progressbar' || word.test(String(el.getAttribute('class'))))
+                    && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+                const marker = /shaadi\\.com$/.test(location.hostname) ? /Detailed Profile/.test(text) : text.length > 1500;
+                return { len: text.length, loading: spinner || /loading\\.\\.\\./i.test(text) || !marker, imgs: Array.from(document.images).every((img) => img.complete) };
+              })()`;
 
 export class BrowserViewManager extends EventEmitter {
   private window: BrowserWindow | null = null;
@@ -1250,10 +1268,203 @@ export class BrowserViewManager extends EventEmitter {
   async captureMatchmakerProfile(tabId: string): Promise<{ url: string; image: Uint8Array }> {
     const tab = this.tabs.get(tabId);
     if (!tab) throw new Error('The browser tab is no longer available.');
+    const wc = tab.view.webContents;
     return captureMatchmakerProfileScreenshot(
-      tab.view.webContents,
+      {
+        getURL: () => wc.getURL(),
+        isDestroyed: () => wc.isDestroyed(),
+        isLoading: () => wc.isLoading(),
+        capturePage: async () => ({ toPNG: await this.captureFullPagePng(wc) }),
+      },
       () => this.waitForWebContentsSettle(tab),
     );
+  }
+
+  // 2026-12-24: whole-profile capture (user request). Scroll top to bottom so
+  // lazy sections and images load, then ask Chromium for a beyond-viewport
+  // screenshot. Falls back to the visible area if the debugger is unavailable
+  // (e.g. DevTools already attached). Scale is lowered for very tall pages
+  // (GPU texture limit) and for PNGs over the 8 MB transcription limit.
+  private async captureFullPagePng(wc: WebContents): Promise<() => Uint8Array> {
+    const MAX_PX = 16000;
+    const LIMIT = 8 * 1024 * 1024;
+    let attachedHere = false;
+    let restoreOverlays: (() => Promise<unknown>) | null = null;
+    try {
+      if (!wc.debugger.isAttached()) { wc.debugger.attach('1.3'); attachedHere = true; }
+      const evaluate = async (expression: string) =>
+        (await wc.debugger.sendCommand('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }) as { result: { value: unknown } }).result.value;
+      await evaluate(`(async () => {
+        const step = Math.max(400, innerHeight - 100);
+        for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 20000); y += step) {
+          scrollTo(0, y);
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        scrollTo(0, 0);
+        await new Promise((r) => setTimeout(r, 500));
+      })()`);
+      // Scrolling can make the site re-render the page; never capture a
+      // spinner. Wait for readiness again, otherwise refuse.
+      let ready = false;
+      for (let i = 0; i < 24 && !ready; i++) {
+        const state = await evaluate(PROFILE_READY_JS) as { loading: boolean; imgs: boolean };
+        ready = !state.loading && state.imgs;
+        if (!ready) await sleep(500);
+      }
+      if (!ready) throw new MatchmakerNotReadyError();
+      // Fixed-position layers (upsell popups, chat bars) paint over the middle
+      // of a tall capture; hide them for the shot and restore them afterwards.
+      await evaluate(`window.__mmHidden = Array.from(document.querySelectorAll('body *')).filter((el) => getComputedStyle(el).position === 'fixed' && !el.contains(document.querySelector('h1'))).map((el) => { const prev = el.style.getPropertyValue('visibility'); el.style.setProperty('visibility', 'hidden', 'important'); return [el, prev]; }); true`);
+      restoreOverlays = () => evaluate(`(window.__mmHidden || []).forEach(([el, prev]) => prev ? el.style.setProperty('visibility', prev) : el.style.removeProperty('visibility')); window.__mmHidden = []; true`);
+      const metrics = await wc.debugger.sendCommand('Page.getLayoutMetrics') as { cssContentSize: { width: number; height: number } };
+      const width = Math.ceil(metrics.cssContentSize.width);
+      const height = Math.min(Math.ceil(metrics.cssContentSize.height), MAX_PX);
+      let scale = Math.min(2, MAX_PX / height);
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const shot = await wc.debugger.sendCommand('Page.captureScreenshot', {
+          format: 'png',
+          captureBeyondViewport: true,
+          clip: { x: 0, y: 0, width, height, scale },
+        }) as { data: string };
+        const png = Buffer.from(shot.data, 'base64');
+        if (png.byteLength <= LIMIT || attempt === 3) return () => new Uint8Array(png);
+        scale /= 2;
+      }
+    } catch (error) {
+      if (error instanceof MatchmakerNotReadyError) throw new Error('The profile page was not fully loaded; nothing was captured.');
+      console.warn('[Matchmaker] full-page capture failed; using the visible area:', error);
+    } finally {
+      if (restoreOverlays && wc.debugger.isAttached()) await restoreOverlays().catch(() => undefined);
+      if (attachedHere && wc.debugger.isAttached()) wc.debugger.detach();
+    }
+    const visible = await wc.capturePage();
+    return () => new Uint8Array(visible.toPNG());
+  }
+
+  private crawlCancelled = false;
+  private crawling = false;
+
+  stopMatchmakerCrawl(): boolean {
+    this.crawlCancelled = true;
+    return this.crawling;
+  }
+
+  // 2026-12-24: screenshots go to ~/Downloads/Matchmaker (user's request), one
+  // PNG per profile; an existing file means the profile is already saved.
+  async runMatchmakerCrawl(cap: number) {
+    const tab = this.getActiveTab();
+    if (!tab) throw new Error('Open a results page in the browser first.');
+    if (this.crawling) throw new Error('A capture run is already in progress.');
+    const wc = tab.view.webContents;
+    const folder = path.join(app.getPath('downloads'), 'Matchmaker');
+    fs.mkdirSync(folder, { recursive: true });
+    // Tracking params (evt_ref, pg_searchresults_id...) differ per link to the
+    // same person, so a profile is identified by its profileid when it has one.
+    const canonical = (raw: string) => {
+      const u = new URL(raw);
+      const id = u.searchParams.get('profileid') ?? u.searchParams.get('profile_id');
+      return id ? `${u.origin}${u.pathname}?profileid=${id}` : raw;
+    };
+    const fileFor = (url: string) => {
+      const host = new URL(url).hostname.split('.');
+      return path.join(folder, `${host[host.length - 2]}-${createHash('sha256').update(canonical(url)).digest('hex').slice(0, 12)}.png`);
+    };
+    const isShaadi = /(^|\.)shaadi\.com$/.test(new URL(wc.getURL()).hostname);
+    const profileLinksJs = `Array.from(document.querySelectorAll('a[href]')).map((a) => a.href)`;
+    const collectCurrentPage = async () => (await wc.executeJavaScript(profileLinksJs) as string[]).map(canonical);
+    // 2026-12-24: on Shaadi the button builds its own list instead of relying
+    // on the page the user happens to be on: New Matches, then My Matches,
+    // following "Next" until there are about twice the requested number of
+    // unsaved profiles (some links redirect elsewhere and get skipped).
+    const collectShaadiMatches = async (): Promise<string[]> => {
+      const lists = [
+        'https://my.shaadi.com/search/new-matches?loc=top-nav',
+        'https://my.shaadi.com/search/partner?loc=top-nav',
+      ];
+      const found = new Set<string>();
+      const unsaved = () => Array.from(found).filter((u) => !fs.existsSync(fileFor(u))).length;
+      const listIds = async () => (await wc.executeJavaScript(profileLinksJs) as string[])
+        .filter((h) => { try { const u = new URL(h); return u.pathname === '/profile' && u.searchParams.has('profileid') && u.searchParams.get('profileid') !== 'undefined'; } catch { return false; } })
+        .map(canonical);
+      const waitFor = async (predicate: () => Promise<boolean>, ms: number) => {
+        for (let t = 0; t < ms && !this.crawlCancelled; t += 500) { if (await predicate()) return true; await sleep(500); }
+        return false;
+      };
+      for (const list of lists) {
+        if (this.crawlCancelled || unsaved() >= cap * 2) break;
+        await wc.loadURL(list);
+        if (!(await waitFor(async () => (await listIds()).length > 0, 20000))) {
+          if (found.size === 0 && list === lists[0]) throw new Error('No profiles were listed on Shaadi.com Matches. Check that you are logged in.');
+          continue;
+        }
+        for (let page = 0; page < 6; page++) {
+          const ids = await listIds();
+          ids.forEach((u) => found.add(u));
+          if (unsaved() >= cap * 2 || this.crawlCancelled) break;
+          const first = ids[0];
+          const clicked = await wc.executeJavaScript(
+            `(() => { const next = Array.from(document.querySelectorAll('a, button')).find((e) => /^next/i.test(e.innerText.trim())); if (!next) return false; next.click(); return true; })()`,
+          ) as boolean;
+          if (!clicked) break;
+          // The next page has loaded once its first profile differs.
+          if (!(await waitFor(async () => { const now = await listIds(); return now.length > 0 && now[0] !== first; }, 15000))) break;
+        }
+      }
+      return Array.from(found);
+    };
+    this.crawling = true;
+    this.crawlCancelled = false;
+    try {
+      const result = await runMatchmakerCrawl({
+        collectLinks: async () => (isShaadi ? collectShaadiMatches() : collectCurrentPage()),
+        open: async (url) => {
+          this.invalidateSnapshot(tab.id);
+          await wc.loadURL(url);
+          await this.waitForWebContentsSettle(tab);
+          // 2026-12-24: these sites are SPAs that render the profile after the
+          // load event; capturing at "settled" produced loading-spinner PNGs.
+          // Wait for text to stop changing, no "Loading", and images decoded.
+          let last = -1;
+          let stable = 0;
+          for (let i = 0; i < 40 && stable < 3; i++) {
+            // Ready = known profile section present (shaadi) or, elsewhere,
+            // enough text; and in both cases no visible spinner/loader.
+            const state = await wc.executeJavaScript(
+              PROFILE_READY_JS,
+            ) as { len: number; loading: boolean; imgs: boolean };
+            stable = !state.loading && state.imgs && state.len === last ? stable + 1 : 0;
+            last = state.len;
+            await sleep(500);
+          }
+          if (stable < 3) throw new MatchmakerSkipLink('The profile page did not finish loading.');
+        },
+        isBlocked: async () => wc.executeJavaScript(
+          `/captcha|unusual traffic|too many requests|verify you are (a )?human|access denied/i.test(document.body?.innerText?.slice(0, 3000) ?? '') || /\\/(login|signin)/i.test(location.pathname)`,
+        ),
+        capture: async (link) => {
+          const captured = await this.captureMatchmakerProfile(tab.id).catch((error) => {
+            if (error instanceof Error && error.message.includes('not fully loaded')) throw new MatchmakerSkipLink(error.message);
+            throw error;
+          });
+          // 2026-12-24: free accounts get redirected to a "daily recommendations"
+          // viewer showing someone else; never save that under this link.
+          return canonical(captured.url) === canonical(link) ? captured : null;
+        },
+        alreadySaved: (url) => fs.existsSync(fileFor(url)),
+        save: async (url, image) => {
+          const file = fileFor(url);
+          fs.writeFileSync(file, image);
+          return file;
+        },
+        // Human-paced: 4-9s between profiles.
+        pause: () => sleep(4000 + Math.random() * 5000),
+        isCancelled: () => this.crawlCancelled,
+        onProgress: (progress) => this.emit('matchmaker-crawl-progress', progress),
+      }, cap);
+      return { saved: result.saved.length, skipped: result.skipped, folder, stoppedBecause: result.stoppedBecause, message: result.message };
+    } finally {
+      this.crawling = false;
+    }
   }
 
   getTabIdForWebContents(wc: WebContents): string | null {

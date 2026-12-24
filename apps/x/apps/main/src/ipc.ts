@@ -1790,12 +1790,22 @@ export function setupIpcHandlers() {
     'matchmaker:candidates:get': async () => {
       return matchmakerCandidates.loadMatchmakerCandidateStore();
     },
+    'matchmaker:candidates:getScreenshot': async (_event, args) => {
+      const image = matchmakerCandidates.loadMatchmakerCandidateScreenshot(args.candidateId);
+      return { dataUrl: image ? `data:image/png;base64,${Buffer.from(image).toString('base64')}` : null };
+    },
     'matchmaker:candidates:create': async (_event, args) => {
       return matchmakerCandidates.createMatchmakerCandidate(args);
     },
     'matchmaker:candidates:importBrowserProfile': async (_event, args) => {
       const capture = await browserViewManager.captureMatchmakerProfile(args.tabId);
       return await matchmakerAgents.importMatchmakerCandidateScreenshot(capture);
+    },
+    'matchmaker:crawl:run': async (_event, args) => {
+      return await browserViewManager.runMatchmakerCrawl(args.cap);
+    },
+    'matchmaker:crawl:stop': async () => {
+      return { ok: browserViewManager.stopMatchmakerCrawl() };
     },
     'matchmaker:candidates:analyze': async (_event, args) => {
       return await matchmakerAgents.runMatchmakerCandidateAnalyst(args.candidateId);

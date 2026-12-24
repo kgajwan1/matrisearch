@@ -109,6 +109,16 @@ export function loadMatchmakerCandidateStore(): MatchmakerCandidateStore {
   return readStore();
 }
 
+export function loadMatchmakerCandidateScreenshot(candidateId: string): Uint8Array | null {
+  const candidate = findCandidate(readStore(), candidateId);
+  if (!candidate.sourceScreenshotPath) return null;
+  const expectedPath = path.join(SCREENSHOT_RELATIVE_DIR, `${candidate.id}.png`);
+  if (candidate.sourceScreenshotPath !== expectedPath) {
+    throw new Error(`Candidate screenshot path is invalid: ${candidate.id}`);
+  }
+  return new Uint8Array(fs.readFileSync(path.join(WorkDir, expectedPath)));
+}
+
 export function createMatchmakerCandidate(input: {
   originalProfile: string;
   source: MatchmakerCandidateSource;

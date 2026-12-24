@@ -1257,6 +1257,34 @@ export const ipcSchemas = {
     req: z.object({ tabId: z.string().min(1) }),
     res: z.object({ candidate: MatchmakerCandidateSchema, store: MatchmakerCandidateStoreSchema }),
   },
+  'matchmaker:crawl:run': {
+    req: z.object({ cap: z.number().int().min(1).max(50).default(25) }),
+    res: z.object({
+      saved: z.number(),
+      skipped: z.number(),
+      folder: z.string(),
+      stoppedBecause: z.enum(['finished', 'cap', 'blocked', 'cancelled', 'error']),
+      message: z.string().optional(),
+    }),
+  },
+  // main → renderer push while a capture run is going.
+  'matchmaker:crawl:progress': {
+    req: z.object({
+      phase: z.enum(['collecting', 'capturing']),
+      saved: z.number(),
+      skipped: z.number(),
+      target: z.number(),
+    }),
+    res: z.null(),
+  },
+  'matchmaker:crawl:stop': {
+    req: z.null(),
+    res: z.object({ ok: z.boolean() }),
+  },
+  'matchmaker:candidates:getScreenshot': {
+    req: z.object({ candidateId: z.string().min(1) }),
+    res: z.object({ dataUrl: z.string().nullable() }),
+  },
   'matchmaker:candidates:analyze': {
     req: z.object({ candidateId: z.string().min(1) }),
     res: z.object({ candidate: MatchmakerCandidateSchema, analysis: MatchmakerCandidateAnalysisSchema, store: MatchmakerCandidateStoreSchema }),

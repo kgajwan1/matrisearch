@@ -27,6 +27,29 @@ function isMatchmakerIntakeSource(value: string): value is MatchmakerIntakeSourc
   return Object.prototype.hasOwnProperty.call(MATCHMAKER_INTAKE_SOURCES, value);
 }
 
+function CandidateScreenshotPreview({ candidate }: { candidate: MatchmakerCandidate }) {
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+  const [screenshotError, setScreenshotError] = useState('');
+
+  useEffect(() => {
+    if (!candidate.sourceScreenshotPath) return;
+    let active = true;
+    void window.ipc.invoke('matchmaker:candidates:getScreenshot', { candidateId: candidate.id })
+      .then((result) => {
+        if (active) setDataUrl(result.dataUrl);
+      })
+      .catch((error) => {
+        if (active) setScreenshotError(errorMessage(error));
+      });
+    return () => { active = false; };
+  }, [candidate.id, candidate.sourceScreenshotPath]);
+
+  if (!candidate.sourceScreenshotPath) return null;
+  if (screenshotError) return <p role="alert" className="text-xs text-destructive">Could not load saved screenshot: {screenshotError}</p>;
+  if (!dataUrl) return <div aria-label="Loading saved screenshot" className="h-20 w-16 shrink-0 animate-pulse rounded-xs bg-muted" />;
+  return <img src={dataUrl} alt="Saved profile screenshot" loading="lazy" className="h-20 w-16 shrink-0 rounded-xs object-cover" />;
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -328,7 +351,7 @@ export function MatchmakerAgentsPanel() {
         <Card size="lg" className="space-y-4">
           <div>
             <SectionTitle size="sm">Candidate Analyst</SectionTitle>
-            <p className="text-sm text-muted-foreground">Paste profile text you are permitted to use. No automatic platform access is used; the source is saved locally before analysis.</p>
+            <p className="text-sm text-muted-foreground">Paste profile text or enable Auto-import profiles in the embedded browser. Screenshots and extracted profile text are saved locally.</p>
           </div>
           <label className="block space-y-1 text-sm">
             <span>Profile source</span>
@@ -370,18 +393,27 @@ export function MatchmakerAgentsPanel() {
             placeholder="Paste candidate profile text…"
           />
           <Button disabled={busy || !candidateProfile.trim()} onClick={() => void analyzeCandidate()}>
-            {busy ? 'Analyzing…' : selectedCandidateId ? 'Retry candidate analysis' : 'Save profile and analyze'}
+            {busy ? 'Analyzing…' : selectedCandidateId
+              ? selectedCandidate?.analysis ? 'Retry candidate analysis' : 'Analyze candidate'
+              : 'Save profile and analyze'}
           </Button>
           {candidateError && <p role="alert" className="text-sm text-destructive">{candidateError}</p>}
           {selectedCandidate && <CandidateAnalysis candidate={selectedCandidate} currentPreferenceVersionId={currentPreferences?.id} correctionDrafts={correctionDrafts} onCorrectionDraftChange={(factId, value) => setCorrectionDrafts((drafts) => ({ ...drafts, [factId]: value }))} onCorrectFact={(factId, value) => correctFact(factId, value)} />}
           {candidateStore && candidateStore.candidates.length > 0 && <div className="space-y-2">
             <SectionTitle as="h3" size="sm">Saved candidate profiles</SectionTitle>
             {candidateStore.candidates.map((candidate) => (
-              <Card key={candidate.id} size="sm" className="flex flex-wrap items-center justify-between gap-2">
-                <p className="min-w-0 flex-1 truncate text-sm">{candidate.originalProfile}</p>
-                <p className="text-xs text-muted-foreground">
-                  {candidate.source.label}{candidate.source.reference ? ` · ${candidate.source.reference}` : ''}
-                </p>
+              <Card key={candidate.id} size="sm" className="flex flex-wrap items-start gap-3">
+                <CandidateScreenshotPreview candidate={candidate} />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="line-clamp-3 whitespace-pre-line text-sm">{candidate.originalProfile}</p>
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">Read full captured profile</summary>
+                    <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-sans text-xs">{candidate.originalProfile}</pre>
+                  </details>
+                  <p className="text-xs text-muted-foreground">
+                    {candidate.source.label}{candidate.source.reference ? ` · ${candidate.source.reference}` : ''}
+                  </p>
+                </div>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => {
                   setSelectedCandidateId(candidate.id);
                   setCandidateProfile(candidate.originalProfile);
@@ -390,7 +422,7 @@ export function MatchmakerAgentsPanel() {
                     : 'manual');
                   setCandidateSourceReference(candidate.source.reference ?? '');
                   setSelectedCandidate(candidate);
-                }}>Select to retry</Button>
+                }}>{candidate.analysis ? 'Select to review' : 'Select to analyze'}</Button>
               </Card>
             ))}
           </div>}

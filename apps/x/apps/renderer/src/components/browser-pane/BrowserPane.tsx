@@ -296,6 +296,8 @@ export function BrowserPane({ onClose, forceHidden = false, matchmakerAutoCaptur
   const [state, setState] = useState<BrowserState>(EMPTY_STATE)
   const [addressValue, setAddressValue] = useState('')
   const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(() => localStorage.getItem('matchmaker:autoCapture') === '1')
+  const [crawling, setCrawling] = useState(false)
+  const [crawlProgress, setCrawlProgress] = useState<{ phase: 'collecting' | 'capturing'; saved: number; skipped: number; target: number } | null>(null)
   const [authQueue, setAuthQueue] = useState<HttpAuthRequest[]>([])
   const [displayMediaQueue, setDisplayMediaQueue] = useState<DisplayMediaRequest[]>([])
   // The vertical-tabs rail: starts collapsed, opens on an explicit click on
@@ -318,13 +320,36 @@ export function BrowserPane({ onClose, forceHidden = false, matchmakerAutoCaptur
     if (!source || capturedProfileUrlsRef.current.has(activeTab.url)) return
 
     capturedProfileUrlsRef.current.add(activeTab.url)
+    // 2026-12-24: a capture run drives this tab itself; importing the same page
+    // at once makes both attach the debugger and fail. The run saves the PNG.
+    if (crawling) return
     void window.ipc.invoke('matchmaker:candidates:importBrowserProfile', { tabId: activeTab.id })
       .then(() => toast.success(`${source.label.replace(' profile screenshot', '')} profile captured`))
       .catch((error) => {
         capturedProfileUrlsRef.current.delete(activeTab.url)
         toast.error(error instanceof Error ? error.message : 'Could not capture the profile screenshot')
       })
-  }, [activeTab, autoCaptureEnabled, matchmakerAutoCapture])
+  }, [activeTab, autoCaptureEnabled, matchmakerAutoCapture, crawling])
+
+  // 2026-12-24: capture-only run over the profile links on the current results
+  // page; screenshots land in ~/Downloads/Matchmaker.
+  useEffect(() => window.ipc.on('matchmaker:crawl:progress', (progress) => setCrawlProgress(progress)), [])
+
+  const runCrawl = useCallback(async () => {
+    setCrawling(true)
+    setCrawlProgress({ phase: 'collecting', saved: 0, skipped: 0, target: 25 })
+    try {
+      const r = await window.ipc.invoke('matchmaker:crawl:run', { cap: 25 })
+      const summary = `Saved ${r.saved} screenshot${r.saved === 1 ? '' : 's'} to ${r.folder}${r.skipped ? ` (${r.skipped} already saved)` : ''}.`
+      if (r.stoppedBecause === 'blocked' || r.stoppedBecause === 'error') toast.error(`${r.message ?? 'Stopped.'} ${summary}`)
+      else toast.success(summary)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Capture run failed')
+    } finally {
+      setCrawling(false)
+      setCrawlProgress(null)
+    }
+  }, [])
 
   const applyState = useCallback((next: BrowserState) => {
     const previousActiveTabId = activeTabIdRef.current
@@ -734,6 +759,18 @@ export function BrowserPane({ onClose, forceHidden = false, matchmakerAutoCaptur
               />
               Auto-import profiles
             </label>
+          )}
+          {matchmakerAutoCapture && (
+            <Button
+              type="button"
+              className="shrink-0"
+              tooltip="On Shaadi.com, goes through your New Matches and My Matches and saves a full-page screenshot of up to 25 new profiles to Downloads/Matchmaker. Elsewhere, uses the profile links on the current page. Stops at captchas or login pages."
+              onClick={() => { if (crawling) void window.ipc.invoke('matchmaker:crawl:stop', null); else void runCrawl() }}
+            >
+              {crawling
+                ? `Stop · ${crawlProgress?.phase === 'collecting' ? 'finding profiles…' : `${crawlProgress?.saved ?? 0} / ${crawlProgress?.target ?? 25}`}`
+                : 'Capture 25 profiles'}
+            </Button>
           )}
           <browser-action-list
             partition="persist:rowboat-browser"

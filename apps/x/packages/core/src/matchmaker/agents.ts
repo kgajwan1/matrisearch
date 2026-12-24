@@ -194,6 +194,7 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
     subUseCase: 'matchmaker_candidate_analyst',
     system: [
       'You are the Candidate Analyst. Extract only claims supported by the supplied candidate profile.',
+      'Always extract explicit profile attributes even when there are no approved criteria; criteria only determine findings.',
       'Every fact and finding must cite an exact, verbatim source excerpt. Never infer an answer from silence.',
       'For each approved criterion, report alignment, possible friction, or unknown. Missing/ambiguous evidence is unknown, not a mismatch.',
       'Do not calculate or suggest a compatibility score. Do not use information outside the profile.',

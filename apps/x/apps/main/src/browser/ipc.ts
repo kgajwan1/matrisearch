@@ -96,6 +96,10 @@ export function setupBrowserEventForwarding(): void {
     broadcast('browser:didUpdateState', state);
   });
 
+  browserViewManager.on('matchmaker-crawl-progress', (progress) => {
+    broadcast('matchmaker:crawl:progress', progress);
+  });
+
   browserViewManager.on('http-auth-request', (request: HttpAuthRequest) => {
     broadcast('browser:httpAuthRequest', request);
   });
