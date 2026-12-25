@@ -109,6 +109,15 @@ export function matchmakerCandidateNameFromText(text: string): string | null {
     const name = cleanName(labelled[1]);
     if (name) return name;
   }
+  // 2026-12-24: a Jeevansathi Matches card prints "Name, age" on the row right
+  // above "ID - XXXX" (seen in a live capture: "Aastha Sharma, 27").
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (!/^ID\s*-\s*[A-Za-z0-9]+$/.test(lines[i + 1].trim())) continue;
+    const match = /^([A-Za-z][A-Za-z.' -]*?),\s*\d{2}\b/.exec(lines[i].trim());
+    const name = match ? cleanName(match[1]) : null;
+    if (name) return name;
+  }
   // Last resort: the header row that sits just above "Online …" (viewport-only
   // captures have no "About" heading). OCR reads the lock icon as stray letters
   // after the name ("Gunjan S B", "Nikita R Đ"), so keep real name tokens and,

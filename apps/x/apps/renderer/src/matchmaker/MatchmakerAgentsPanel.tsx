@@ -8,6 +8,7 @@ import type {
   MatchmakerPreferenceState,
   MatchmakerPreferenceSuggestion,
 } from '@x/shared/dist/matchmaker.js';
+import { matchmakerJeevansathiShareIdentity } from '@x/shared/dist/matchmaker.js';
 import { Button } from '@/components/kit/button';
 import { Card } from '@/components/kit/card';
 import { Input, NativeSelect } from '@/components/kit/input';
@@ -106,6 +107,10 @@ export function MatchmakerAgentsPanel() {
   const [candidateProfile, setCandidateProfile] = useState('');
   const [candidateSource, setCandidateSource] = useState<MatchmakerIntakeSource>('manual');
   const [candidateSourceReference, setCandidateSourceReference] = useState('');
+  // 2026-12-24 (review): a one-time input for a Jeevansathi Matches share link. It is
+  // separate from the Profile URL field, which selecting a saved candidate fills in,
+  // and it is cleared after every import so it can never label the next screenshot.
+  const [jeevansathiShareInput, setJeevansathiShareInput] = useState('');
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<MatchmakerCandidate | null>(null);
   const [candidateError, setCandidateError] = useState('');
@@ -300,13 +305,27 @@ export function MatchmakerAgentsPanel() {
     }
   }
 
+  // Same function the importer uses, so the form never accepts what the importer refuses.
+  const jeevansathiShareLink = candidateSource === 'jeevansathi'
+    && matchmakerJeevansathiShareIdentity(jeevansathiShareInput) !== null;
+
   async function importScreenshots() {
     setCandidateError('');
+    // 2026-12-24 (review): text in the share-link box that is not a valid link is an
+    // error, shown before the picker opens, not something to ignore silently.
+    if (candidateSource === 'jeevansathi' && jeevansathiShareInput.trim() && !jeevansathiShareLink) {
+      setCandidateError('That is not a Jeevansathi share link: it must be an https://www.jeevansathi.com link with a username= parameter. The Matches viewer address will not work.');
+      return;
+    }
     setImportSummary(null);
     setImportProgress(null);
     setImporting(true);
     try {
-      const result = await window.ipc.invoke('matchmaker:candidates:importScreenshots', candidateSource === 'manual' ? {} : { source: candidateSource });
+      const shareUrl = jeevansathiShareLink ? jeevansathiShareInput.trim() : '';
+      const result = await window.ipc.invoke('matchmaker:candidates:importScreenshots', {
+        ...(candidateSource === 'manual' ? {} : { source: candidateSource }),
+        ...(shareUrl ? { jeevansathiShareUrl: shareUrl } : {}),
+      });
       setCandidateStore(result.store);
       setSelectedCandidateId(null);
       setSelectedCandidate(null);
@@ -314,6 +333,7 @@ export function MatchmakerAgentsPanel() {
     } catch (error) {
       setCandidateError(errorMessage(error));
     } finally {
+      setJeevansathiShareInput('');
       setImporting(false);
       setImportProgress(null);
     }
@@ -464,12 +484,23 @@ export function MatchmakerAgentsPanel() {
               setSelectedCandidate(null);
             }}
           />
+          {candidateSource === 'jeevansathi' && (
+            <Input
+              aria-label="Jeevansathi share link"
+              type="url"
+              placeholder="Share link of one Matches profile (only for a single screenshot)"
+              value={jeevansathiShareInput}
+              onChange={(event) => setJeevansathiShareInput(event.target.value)}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" disabled={busy || importing} onClick={() => void importScreenshots()}>
               {importing ? 'Importing screenshots…' : 'Import profile screenshots'}
             </Button>
             <Button variant="outline" disabled={busy || importing} onClick={() => void updateNames()}>Update names</Button>
-            <span className="text-xs text-muted-foreground">Choose multiple PNGs; the picker opens in Downloads/Matchmaker. Text is read on this device with OCR, and the site is taken from each file name.</span>
+            <span className="text-xs text-muted-foreground">{jeevansathiShareLink
+              ? 'Share link recognized: choose one PNG of that profile. Its text is read on this device with OCR.'
+              : 'Choose multiple PNGs; the picker opens in Downloads/Matchmaker. Text is read on this device with OCR, and the site is taken from each file name.'}{!jeevansathiShareLink && candidateSource === 'jeevansathi' ? " For a screenshot from Jeevansathi Matches, paste that profile's share link in the share-link box first." : ''}</span>
           </div>
           {namesSummary && <p role="status" className="text-sm">{namesSummary}</p>}
           {importProgress && <p role="status" className="text-sm text-muted-foreground">Importing {importProgress.completed} of {importProgress.total}: {importProgress.fileName}</p>}

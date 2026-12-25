@@ -1257,6 +1257,19 @@ export const ipcSchemas = {
     req: z.object({ tabId: z.string().min(1) }),
     res: z.object({ candidate: MatchmakerCandidateSchema, store: MatchmakerCandidateStoreSchema }),
   },
+  // 2026-12-24: the Matches viewer has one URL for every candidate, so the
+  // main process reads the card's on-page ID instead. `not-ready` covers "not on
+  // the viewer", "card still moving" and "another capture running".
+  'matchmaker:candidates:importJeevansathiViewer': {
+    // `sessionId` names one run of the page's polling; stopping the run (Auto-import
+    // switched off, tab changed) cancels a capture still in flight for it.
+    req: z.object({ tabId: z.string().min(1), sessionId: z.string().min(1) }),
+    res: z.object({ status: z.enum(['imported', 'already-saved', 'not-ready']) }),
+  },
+  'matchmaker:candidates:stopJeevansathiViewer': {
+    req: z.object({ sessionId: z.string().min(1) }),
+    res: z.object({ ok: z.boolean() }),
+  },
   // Fills in missing card names, re-reading saved screenshots when the stored text has none.
   'matchmaker:candidates:updateNames': {
     req: z.null(),
@@ -1272,7 +1285,7 @@ export const ipcSchemas = {
   },
   'matchmaker:candidates:importScreenshots': {
     // Fallback only: the file name's site prefix wins.
-    req: z.object({ source: z.enum(['jeevansathi', 'shaadi']).optional() }),
+    req: z.object({ source: z.enum(['jeevansathi', 'shaadi']).optional(), jeevansathiShareUrl: z.string().min(1).optional() }),
     res: z.object({
       store: MatchmakerCandidateStoreSchema,
       imported: z.number().int().nonnegative(),

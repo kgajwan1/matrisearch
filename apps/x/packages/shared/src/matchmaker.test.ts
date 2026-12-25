@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { captureMatchmakerProfileScreenshot } from './matchmaker-browser.js';
-import { matchmakerCanonicalProfileUrl, matchmakerProfileId, matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from './matchmaker.js';
+import { matchmakerCanonicalProfileUrl, isMatchmakerJeevansathiViewerUrl, matchmakerJeevansathiShareIdentity, matchmakerJeevansathiShareReference, matchmakerJeevansathiViewerReference, matchmakerProfileId, matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from './matchmaker.js';
 
 describe('Matchmaker profile source detection', () => {
   it('recognizes Jeevansathi profile URLs and preserves the reference', () => {
@@ -33,6 +33,73 @@ describe('Matchmaker profile source detection', () => {
     'not a URL',
   ])('does not recognize non-profile or unsupported URL %s', (url) => {
     expect(matchmakerSourceFromProfileUrl(url)).toBeNull();
+  });
+});
+
+describe('Jeevansathi Matches screenshot source', () => {
+  it('keeps the candidate username but strips tracking from a share link', () => {
+    const first = 'https://jeevansathi.com/e/a10/50/?username=TEST1234&trackSource=example';
+    const second = ' https://www.jeevansathi.com/e/a10/50/?username=TEST5678 ';
+    expect(matchmakerJeevansathiShareReference(first)).toBe('https://www.jeevansathi.com/e/a10/50/?username=TEST1234');
+    expect(matchmakerJeevansathiShareReference(second)).toBe('https://www.jeevansathi.com/e/a10/50/?username=TEST5678');
+    // Other path variants of a share link are accepted: only username= identifies it.
+    expect(matchmakerJeevansathiShareReference('https://www.jeevansathi.com/e/a10/51/?username=abc_12')).toBe('https://www.jeevansathi.com/e/a10/51/?username=abc_12');
+  });
+
+  it.each([
+    'https://www.jeevansathi.com/mymatches/profile?trackSource=TPL_SRP',
+    'https://www.jeevansathi.com/e/a10/50/?username=undefined',
+    'https://www.jeevansathi.com/e/a10/50/?username=TEST1234&username=TEST5678',
+    'https://jeevansathi.com.example.org/e/a10/50/?username=TEST1234',
+  ])('rejects %s as a screenshot identity', (url) => {
+    expect(matchmakerJeevansathiShareReference(url)).toBeNull();
+  });
+
+  it('does not auto-capture the shared Matches viewer or its share link', () => {
+    expect(matchmakerSourceFromProfileUrl('https://www.jeevansathi.com/mymatches/profile?trackSource=TPL_SRP')).toBeNull();
+    expect(matchmakerSourceFromProfileUrl('https://www.jeevansathi.com/e/a10/50/?username=TEST1234')).toBeNull();
+  });
+});
+
+describe('Jeevansathi share-link identity', () => {
+  it('maps path and tracking variants of one username to one reference', () => {
+    const one = matchmakerJeevansathiShareIdentity('https://www.jeevansathi.com/e/a10/50/?username=AB12CD');
+    expect(one).toBe('jeevansathi-share:AB12CD');
+    expect(matchmakerJeevansathiShareIdentity('https://jeevansathi.com/e/a10/51/?username=AB12CD&x=1')).toBe(one);
+  });
+
+  it('accepts exactly the links the import form accepts, including _ and -', () => {
+    for (const url of [
+      'https://www.jeevansathi.com/e/a10/50/?username=abc_12',
+      'https://www.jeevansathi.com/e/a10/50/?username=abc-12',
+      'https://www.jeevansathi.com/mymatches/profile?trackSource=TPL_SRP',
+      'https://www.jeevansathi.com/e/a10/50/?username=undefined',
+    ]) {
+      expect(matchmakerJeevansathiShareIdentity(url) !== null).toBe(matchmakerJeevansathiShareReference(url) !== null);
+    }
+  });
+
+  it('never shares a namespace with the Matches viewer card IDs', () => {
+    expect(matchmakerJeevansathiShareIdentity('https://www.jeevansathi.com/e/a10/50/?username=AB12CD'))
+      .not.toBe(matchmakerJeevansathiViewerReference('AB12CD'));
+  });
+});
+
+describe('Jeevansathi Matches viewer identity', () => {
+  it('recognizes only the viewer page', () => {
+    expect(isMatchmakerJeevansathiViewerUrl('https://www.jeevansathi.com/mymatches/profile?trackSource=TPL_SRP')).toBe(true);
+    expect(isMatchmakerJeevansathiViewerUrl('https://www.jeevansathi.com/activity')).toBe(false);
+    expect(isMatchmakerJeevansathiViewerUrl('https://jeevansathi.com.example.org/mymatches/profile')).toBe(false);
+    expect(isMatchmakerJeevansathiViewerUrl('not a url')).toBe(false);
+  });
+
+  it('turns the on-page ID into one stable reference', () => {
+    expect(matchmakerJeevansathiViewerReference(' ab12cd ')).toBe('https://www.jeevansathi.com/mymatches/profile?id=AB12CD');
+    expect(matchmakerJeevansathiViewerReference('AB12CD')).toBe(matchmakerJeevansathiViewerReference('ab12cd'));
+  });
+
+  it.each(['', 'undefined', 'ab', 'AB 12', 'AB12&x=1'])('refuses %j as an ID', (id) => {
+    expect(matchmakerJeevansathiViewerReference(id)).toBeNull();
   });
 });
 

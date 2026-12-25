@@ -212,6 +212,11 @@ describe('matchmakerProfileTextFromOcr', () => {
     expect(matchmakerCandidateNameFromText('Nikita R Đ | Preferred\n• Online 2d ago')).toBe('Nikita R');
   });
 
+  it('reads the name from a Jeevansathi Matches card header', () => {
+    expect(matchmakerCandidateNameFromText('Last seen at 7:44 PM.\nAastha Sharma, 27\nID - SZVW1335\nProfile managed by Self')).toBe('Aastha Sharma');
+    expect(matchmakerCandidateNameFromText('Some text, 27\nnot an id row')).toBeNull();
+  });
+
   it('falls back to the profile ID when the site hides the name', () => {
     expect(matchmakerCandidateNameFromText('SH76587985 | Online 10h ago\nAbout SH76587985')).toBe('SH76587985');
   });

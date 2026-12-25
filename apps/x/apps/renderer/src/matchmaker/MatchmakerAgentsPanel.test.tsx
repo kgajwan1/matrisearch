@@ -252,6 +252,57 @@ it('imports selected source screenshots into the real candidate store', async ()
   expect(app.getByRole('button', { name: 'View photos and source screenshot' })).toBeInTheDocument();
 });
 
+it('sends the individual Jeevansathi share link when importing a Matches screenshot', async () => {
+  const store = emptyCandidateStore();
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma4:12b' };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return store;
+    if (channel === 'matchmaker:candidates:importScreenshots') return { store, imported: 1, skipped: 0, failures: [], cancelled: false };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+
+  const app = render(<MatchmakerAgentsPanel />);
+  const shareUrl = 'https://www.jeevansathi.com/e/a10/50/?username=TEST1234';
+  fireEvent.change(app.getByRole('combobox', { name: 'Profile source' }), { target: { value: 'jeevansathi' } });
+  fireEvent.change(app.getByRole('textbox', { name: 'Jeevansathi share link' }), { target: { value: shareUrl } });
+  fireEvent.click(app.getByRole('button', { name: 'Import profile screenshots' }));
+
+  expect(await app.findByText('Screenshot import finished: 1 added, 0 already saved, 0 failed.')).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importScreenshots', { source: 'jeevansathi', jeevansathiShareUrl: shareUrl });
+  // One-time: the link is gone after the import, so it cannot label the next screenshot.
+  expect(app.getByRole('textbox', { name: 'Jeevansathi share link' })).toHaveValue('');
+});
+
+it('rejects an invalid share link before opening the picker and never reads the Profile URL field', async () => {
+  const store = emptyCandidateStore();
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma4:12b' };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return store;
+    if (channel === 'matchmaker:candidates:importScreenshots') return { store, imported: 0, skipped: 0, failures: [], cancelled: true };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+
+  const app = render(<MatchmakerAgentsPanel />);
+  fireEvent.change(app.getByRole('combobox', { name: 'Profile source' }), { target: { value: 'jeevansathi' } });
+  // A stale Profile URL, even a valid-looking share link, is not the share-link box.
+  fireEvent.change(app.getByRole('textbox', { name: 'Profile source reference' }), { target: { value: 'https://www.jeevansathi.com/e/a10/50/?username=TEST1234' } });
+  fireEvent.change(app.getByRole('textbox', { name: 'Jeevansathi share link' }), { target: { value: 'https://www.jeevansathi.com/mymatches/profile?trackSource=TPL_SRP' } });
+  expect(app.getByText(/paste that profile's share link in the share-link box first/)).toBeInTheDocument();
+  fireEvent.click(app.getByRole('button', { name: 'Import profile screenshots' }));
+
+  expect(await app.findByRole('alert')).toHaveTextContent('not a Jeevansathi share link');
+  expect(invoke).not.toHaveBeenCalledWith('matchmaker:candidates:importScreenshots', expect.anything());
+
+  // Emptying the box restores the normal batch import, still ignoring the Profile URL field.
+  fireEvent.change(app.getByRole('textbox', { name: 'Jeevansathi share link' }), { target: { value: '' } });
+  fireEvent.click(app.getByRole('button', { name: 'Import profile screenshots' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importScreenshots', { source: 'jeevansathi' }));
+});
+
 it('shows candidate names and fills in missing ones with Update names', async () => {
   const base = {
     createdAt: '2026-12-22T00:00:00.000Z',

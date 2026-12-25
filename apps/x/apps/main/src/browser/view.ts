@@ -11,7 +11,7 @@ import type {
   DisplayMediaRequest,
   HttpAuthRequest,
 } from '@x/shared/dist/browser-control.js';
-import { matchmakerCanonicalProfileUrl, matchmakerProfileId } from '@x/shared/dist/matchmaker.js';
+import { isMatchmakerJeevansathiViewerUrl, matchmakerCanonicalProfileUrl, matchmakerProfileId } from '@x/shared/dist/matchmaker.js';
 import { pickMatchmakerPhotos } from '@x/shared/dist/matchmaker-photos.js';
 import { MatchmakerSkipLink, captureMatchmakerProfileScreenshot, runMatchmakerCrawl } from '@x/shared/dist/matchmaker-browser.js';
 import { normalizeNavigationTarget } from './navigation.js';
@@ -1282,6 +1282,87 @@ export class BrowserViewManager extends EventEmitter {
     );
   }
 
+  // 2026-12-24: the Matches viewer keeps three cards (previous, current, next)
+  // in a horizontally translated list; the current one is the card whose `ID - …`
+  // label is nearest the middle of the window. Reads rendered text only, to
+  // identify the card; the profile itself is still read from a screenshot.
+  private static readonly JEEVANSATHI_FIND_CARD_JS = `(() => {
+    const labels = Array.from(document.querySelectorAll('*'))
+      .filter((el) => el.children.length === 0 && /^ID - [A-Za-z0-9]+$/.test((el.textContent || '').trim()));
+    let best = null;
+    for (const el of labels) {
+      const r = el.getBoundingClientRect();
+      const distance = Math.abs(r.left + r.width / 2 - innerWidth / 2);
+      if (r.width > 0 && (!best || distance < best.distance)) best = { el, distance };
+    }
+    if (!best || best.distance > innerWidth / 3) return null;
+    return { label: best.el, card: best.el.closest('li') || best.el.parentElement };
+  })()`;
+
+  // The id and crop box of the current card, as plain data.
+  private static readonly JEEVANSATHI_CARD_JS = `(() => {
+    const found = ${BrowserViewManager.JEEVANSATHI_FIND_CARD_JS};
+    if (!found) return null;
+    const box = found.card.getBoundingClientRect();
+    return { id: found.label.textContent.trim().replace(/^ID - /, ''), box: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height } };
+  })()`;
+
+  // 2026-12-24 (review): readiness for the viewer looks at the current card only.
+  // A spinner or unfinished image on an off-screen neighbour must not stop a fully
+  // loaded current card from being captured.
+  private static readonly JEEVANSATHI_CARD_READY_JS = `(() => {
+    const found = ${BrowserViewManager.JEEVANSATHI_FIND_CARD_JS};
+    if (!found) return { len: 0, loading: true, imgs: false };
+    const card = found.card;
+    const text = card.innerText || '';
+    const word = /(^|[\\s_-])(loader|spinner|loading)([\\s_-]|$)/i;
+    const spinner = Array.from(card.querySelectorAll('[class], [role="progressbar"]'))
+      .some((el) => (el.getAttribute('role') === 'progressbar' || word.test(String(el.getAttribute('class'))))
+        && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+    return { len: text.length, loading: spinner || /loading\\.\\.\\./i.test(text) || text.length < 300, imgs: Array.from(card.querySelectorAll('img')).every((img) => img.complete) };
+  })()`;
+
+  async readJeevansathiViewerProfileId(tabId: string): Promise<string | null> {
+    const wc = this.tabs.get(tabId)?.view.webContents;
+    if (!wc || wc.isDestroyed() || wc.isLoading() || !isMatchmakerJeevansathiViewerUrl(wc.getURL())) return null;
+    const card = await wc.executeJavaScript(BrowserViewManager.JEEVANSATHI_CARD_JS) as { id: string } | null;
+    return card?.id ?? null;
+  }
+
+  // The whole current card, cropped out of a full-page capture. Refuses if the
+  // carousel moved to another card meanwhile, so a screenshot is never saved
+  // under the wrong ID.
+  async captureJeevansathiViewerCard(tabId: string, expectedId: string): Promise<Uint8Array> {
+    const tab = this.tabs.get(tabId);
+    if (!tab) throw new Error('The browser tab is no longer available.');
+    const wc = tab.view.webContents;
+    // 2026-12-24 (live capture): the carousel stretches every card to the tallest one
+    // (4640 px for a 3056 px profile) and the padding below the content rendered as a
+    // blank stretch plus a repeated hero. Crop to the last text instead. The scale is
+    // chosen so the PNG has 2 pixels per CSS pixel whatever the display density, not
+    // the 4 a retina screen gave (a 6.5 MB, 18560 px image).
+    const clip = `(() => {
+      const found = ${BrowserViewManager.JEEVANSATHI_FIND_CARD_JS};
+      if (!found || found.label.textContent.trim().replace(/^ID - /, '') !== ${JSON.stringify(expectedId)}) return null;
+      const box = found.card.getBoundingClientRect();
+      let bottom = box.top;
+      found.card.querySelectorAll('*').forEach((el) => {
+        if (el.children.length === 0 && (el.textContent || '').trim()) bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
+      });
+      const height = Math.min(box.height, bottom - box.top + 48);
+      return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height, scale: 2 / (window.devicePixelRatio || 1) };
+    })()`;
+    let png: () => Uint8Array;
+    try {
+      png = await this.captureFullPagePng(wc, clip, BrowserViewManager.JEEVANSATHI_CARD_READY_JS);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('not fully loaded')) throw new Error('The profile card was not fully loaded; nothing was captured.');
+      throw error;
+    }
+    if (await this.readJeevansathiViewerProfileId(tabId) !== expectedId) throw new Error('The Matches card changed during capture; nothing was imported.');
+    return png();
+  }
+
   // 2026-12-24: the person's photos, fetched from the page's own image URLs
   // (sharper than cropping the screenshot). The gallery loads each photo when you
   // step to it, so click through "N of M" first. Best-effort: a profile without a
@@ -1352,15 +1433,19 @@ export class BrowserViewManager extends EventEmitter {
   // screenshot. Falls back to the visible area if the debugger is unavailable
   // (e.g. DevTools already attached). Scale is lowered for very tall pages
   // (GPU texture limit) and for PNGs over the 8 MB transcription limit.
-  private async captureFullPagePng(wc: WebContents): Promise<() => Uint8Array> {
+  private async captureFullPagePng(wc: WebContents, clipExpression?: string, readyExpression: string = PROFILE_READY_JS): Promise<() => Uint8Array> {
     const MAX_PX = 16000;
     const LIMIT = 8 * 1024 * 1024;
     let attachedHere = false;
     let restoreOverlays: (() => Promise<unknown>) | null = null;
+    let restoreScroll: (() => Promise<unknown>) | null = null;
     try {
       if (!wc.debugger.isAttached()) { wc.debugger.attach('1.3'); attachedHere = true; }
       const evaluate = async (expression: string) =>
         (await wc.debugger.sendCommand('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }) as { result: { value: unknown } }).result.value;
+      // The Matches viewer is one long page the user is reading; put them back.
+      const originalScroll = await evaluate('scrollY') as number;
+      restoreScroll = () => evaluate(`scrollTo(0, ${Number(originalScroll) || 0})`);
       await evaluate(`(async () => {
         const step = Math.max(400, innerHeight - 100);
         for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 20000); y += step) {
@@ -1374,7 +1459,7 @@ export class BrowserViewManager extends EventEmitter {
       // spinner. Wait for readiness again, otherwise refuse.
       let ready = false;
       for (let i = 0; i < 24 && !ready; i++) {
-        const state = await evaluate(PROFILE_READY_JS) as { loading: boolean; imgs: boolean };
+        const state = await evaluate(readyExpression) as { loading: boolean; imgs: boolean };
         ready = !state.loading && state.imgs;
         if (!ready) await sleep(500);
       }
@@ -1384,14 +1469,20 @@ export class BrowserViewManager extends EventEmitter {
       await evaluate(`window.__mmHidden = Array.from(document.querySelectorAll('body *')).filter((el) => getComputedStyle(el).position === 'fixed' && !el.contains(document.querySelector('h1'))).map((el) => { const prev = el.style.getPropertyValue('visibility'); el.style.setProperty('visibility', 'hidden', 'important'); return [el, prev]; }); true`);
       restoreOverlays = () => evaluate(`(window.__mmHidden || []).forEach(([el, prev]) => prev ? el.style.setProperty('visibility', prev) : el.style.removeProperty('visibility')); window.__mmHidden = []; true`);
       const metrics = await wc.debugger.sendCommand('Page.getLayoutMetrics') as { cssContentSize: { width: number; height: number } };
-      const width = Math.ceil(metrics.cssContentSize.width);
-      const height = Math.min(Math.ceil(metrics.cssContentSize.height), MAX_PX);
-      let scale = Math.min(2, MAX_PX / height);
+      // 2026-12-24: a clip expression (page is scrolled to the top by now, so
+      // viewport and document coordinates agree) crops to one carousel card.
+      const box = clipExpression
+        ? await evaluate(clipExpression) as { x: number; y: number; width: number; height: number; scale?: number } | null
+        : { x: 0, y: 0, width: Math.ceil(metrics.cssContentSize.width), height: Math.ceil(metrics.cssContentSize.height) };
+      if (!box || box.width <= 0 || box.height <= 0) throw new MatchmakerNotReadyError();
+      const width = Math.ceil(box.width);
+      const height = Math.min(Math.ceil(box.height), MAX_PX);
+      let scale = Math.min(box.scale ?? 2, MAX_PX / height);
       for (let attempt = 0; attempt < 4; attempt++) {
         const shot = await wc.debugger.sendCommand('Page.captureScreenshot', {
           format: 'png',
           captureBeyondViewport: true,
-          clip: { x: 0, y: 0, width, height, scale },
+          clip: { x: Math.max(0, Math.floor(box.x)), y: Math.max(0, Math.floor(box.y)), width, height, scale },
         }) as { data: string };
         const png = Buffer.from(shot.data, 'base64');
         if (png.byteLength <= LIMIT || attempt === 3) return () => new Uint8Array(png);
@@ -1399,9 +1490,13 @@ export class BrowserViewManager extends EventEmitter {
       }
     } catch (error) {
       if (error instanceof MatchmakerNotReadyError) throw new Error('The profile page was not fully loaded; nothing was captured.');
+      // A cropped card must never fall back to the visible window: it would show
+      // the neighbouring cards under this card's ID.
+      if (clipExpression) throw error instanceof Error ? error : new Error(String(error));
       console.warn('[Matchmaker] full-page capture failed; using the visible area:', error);
     } finally {
       if (restoreOverlays && wc.debugger.isAttached()) await restoreOverlays().catch(() => undefined);
+      if (restoreScroll && wc.debugger.isAttached()) await restoreScroll().catch(() => undefined);
       if (attachedHere && wc.debugger.isAttached()) wc.debugger.detach();
     }
     const visible = await wc.capturePage();

@@ -49,6 +49,9 @@ export const MatchmakerCandidateSourceSchema = z.object({
   kind: z.string().min(1),
   label: z.string().min(1),
   reference: z.string().optional(),
+  // 2026-12-24: where the profile was linked from, kept as provenance only;
+  // `reference` is the stable identity used for deduplication.
+  url: z.string().optional(),
 });
 
 export const MatchmakerCandidateFactSchema = z.object({
@@ -211,6 +214,60 @@ export function matchmakerCanonicalProfileUrl(rawUrl: string): string {
 export function matchmakerSourceKindFromFileName(fileName: string): 'shaadi' | 'jeevansathi' | null {
   const prefix = /^(shaadi|jeevansathi)-/i.exec(fileName)?.[1].toLowerCase();
   return prefix === 'shaadi' || prefix === 'jeevansathi' ? prefix : null;
+}
+
+// 2026-12-24: the Jeevansathi matches viewer keeps the same URL as candidates
+// change. Only the user-provided share link can identify a screenshot from it.
+// 2026-12-24 (review fix): the share link is identified by its `username`
+// parameter on a jeevansathi.com page, not by a hardcoded path or username
+// shape: the only samples we had were test fixtures, so a stricter rule would
+// reject real links. The viewer URL has no `username`, so it is still refused.
+export function matchmakerJeevansathiShareReference(rawUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || !/^(www\.)?jeevansathi\.com$/.test(url.hostname)
+    || url.port || url.username || url.password) return null;
+  const [username, ...duplicates] = url.searchParams.getAll('username');
+  if (!username || duplicates.length || !/^[A-Za-z0-9_-]{4,}$/.test(username) || /^(undefined|null|nan)$/i.test(username)) return null;
+  return `https://www.jeevansathi.com${url.pathname}?username=${username}`;
+}
+
+// 2026-12-24 (review): the same person's share link can differ in path, so
+// deduplication keys on the link's `username` alone and the link is kept as
+// provenance. This is its OWN namespace, separate from the Matches viewer's
+// `ID - …` references: nobody has verified that a share-link username equals
+// the card ID, and a wrong merge would silently skip a different person (a
+// duplicate across the two is visible and harmless). Merge them only once
+// that is confirmed. The importer and the import form both call this one
+// function so they cannot disagree about which links are valid.
+export function matchmakerJeevansathiShareIdentity(rawUrl: string): string | null {
+  const link = matchmakerJeevansathiShareReference(rawUrl);
+  const username = link ? new URL(link).searchParams.get('username') : null;
+  return username ? `jeevansathi-share:${username}` : null;
+}
+
+// 2026-12-24: the Jeevansathi Matches viewer is a swipe carousel at one URL
+// (/mymatches/profile) with no per-profile link, so URL-based capture cannot
+// work there. Observed on the live page: each card prints a visible
+// `ID - XXXX` label, which is the only stable identity, so it becomes the
+// reference. Decision with the user: auto-import only, no carousel automation.
+export function isMatchmakerJeevansathiViewerUrl(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === 'https:' && /^(www\.)?jeevansathi\.com$/.test(url.hostname) && /^\/mymatches\/profile\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function matchmakerJeevansathiViewerReference(profileId: string): string | null {
+  const id = profileId.trim();
+  if (!/^[A-Za-z0-9]{4,}$/.test(id) || /^(undefined|null|nan)$/i.test(id)) return null;
+  return `https://www.jeevansathi.com/mymatches/profile?id=${id.toUpperCase()}`;
 }
 
 export function matchmakerSourceFromProfileUrl(rawUrl: string): MatchmakerCandidateSource | null {

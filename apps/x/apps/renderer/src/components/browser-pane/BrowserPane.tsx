@@ -20,7 +20,7 @@ declare module 'react' {
 }
 
 import type { DisplayMediaRequest, DisplayMediaSource, HttpAuthRequest } from '@x/shared/dist/browser-control.js'
-import { matchmakerSourceFromProfileUrl } from '@x/shared/dist/matchmaker.js'
+import { isMatchmakerJeevansathiViewerUrl, matchmakerSourceFromProfileUrl } from '@x/shared/dist/matchmaker.js'
 
 import { BrowserTabRail } from '@/components/browser-pane/browser-tab-rail'
 import { closeOtherBrowserTabs } from '@/components/browser-pane/browser-tab-actions'
@@ -330,6 +330,48 @@ export function BrowserPane({ onClose, forceHidden = false, matchmakerAutoCaptur
         toast.error(error instanceof Error ? error.message : 'Could not capture the profile screenshot')
       })
   }, [activeTab, autoCaptureEnabled, matchmakerAutoCapture, crawling])
+
+  // 2026-12-24: the Jeevansathi Matches viewer never changes URL as you swipe,
+  // so the effect above cannot see new profiles there. While Auto-import is on
+  // and that page is open, ask the main process every 3 s which card is showing;
+  // it saves a card it has not seen and ignores the rest. One error toast per
+  // distinct message, so a persistent failure does not repeat every poll.
+  const viewerTabId = matchmakerAutoCapture && autoCaptureEnabled && activeTab && !activeTab.loading
+    && isMatchmakerJeevansathiViewerUrl(activeTab.url) ? activeTab.id : null
+  useEffect(() => {
+    if (!viewerTabId || crawling) return
+    let lastError = ''
+    // One id per run of this effect: cleanup tells the main process to drop any
+    // capture of this run that is still in its delay or OCR.
+    const sessionId = crypto.randomUUID()
+    const report = (error: unknown) => {
+      const message = error instanceof Error ? error.message : 'Could not capture the profile card'
+      if (message !== lastError) toast.error(message)
+      lastError = message
+    }
+    const poll = () => {
+      // invoke() can throw before returning a promise (e.g. a stale preload that
+      // does not know the channel); an effect must never let that reach React.
+      try {
+        void window.ipc.invoke('matchmaker:candidates:importJeevansathiViewer', { tabId: viewerTabId, sessionId })
+          .then((result) => {
+            lastError = ''
+            if (result.status === 'imported') toast.success('Jeevansathi profile captured')
+          })
+          .catch(report)
+      } catch (error) {
+        report(error)
+      }
+    }
+    poll()
+    const timer = setInterval(poll, 3000)
+    return () => {
+      clearInterval(timer)
+      try {
+        void window.ipc.invoke('matchmaker:candidates:stopJeevansathiViewer', { sessionId }).catch(() => undefined)
+      } catch { /* a stale preload has nothing to stop */ }
+    }
+  }, [viewerTabId, crawling])
 
   // 2026-12-24: capture-only run over the profile links on the current results
   // page; screenshots land in ~/Downloads/Matchmaker.

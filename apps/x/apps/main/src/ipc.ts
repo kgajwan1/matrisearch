@@ -65,7 +65,7 @@ import { getDefaultModelAndProvider } from '@x/core/dist/models/defaults.js';
 import * as matchmakerAgents from '@x/core/dist/matchmaker/agents.js';
 import * as matchmakerCandidates from '@x/core/dist/matchmaker/candidates.js';
 import * as matchmakerPreferences from '@x/core/dist/matchmaker/preferences.js';
-import { matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from '@x/shared/dist/matchmaker.js';
+import { matchmakerJeevansathiShareIdentity, matchmakerJeevansathiShareReference, matchmakerJeevansathiViewerReference, matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from '@x/shared/dist/matchmaker.js';
 import { matchmakerCandidateNameFromText } from '@x/shared/dist/matchmaker-ocr.js';
 import { matchmakerOcrAvailable, ocrMatchmakerProfile } from './matchmaker-ocr.js';
 import { browserViewManager } from './browser/view.js';
@@ -836,6 +836,12 @@ let updateNoticeConsumed = false;
  * Register all IPC handlers
  * Add new handlers here as you add channels to IPCChannels
  */
+let jeevansathiViewerImportRunning = false;
+// 2026-12-24 (review): sessions whose Auto-import polling was stopped. A capture
+// already past its delay or OCR checks this before saving, so switching
+// Auto-import off cannot still add a candidate. Bounded: only recent ids matter.
+const stoppedJeevansathiViewerSessions = new Set<string>();
+
 export function setupIpcHandlers() {
   // Forward knowledge commit events to renderer for panel refresh
   versionHistory.onCommit(() => emitKnowledgeCommitEvent());
@@ -1847,14 +1853,54 @@ export function setupIpcHandlers() {
       const photos = await browserViewManager.collectMatchmakerPhotos(args.tabId, capture.url);
       return await matchmakerAgents.importMatchmakerCandidateScreenshot({ ...capture, profileText, photos });
     },
+    'matchmaker:candidates:stopJeevansathiViewer': async (_event, args) => {
+      stoppedJeevansathiViewerSessions.add(args.sessionId);
+      if (stoppedJeevansathiViewerSessions.size > 50) stoppedJeevansathiViewerSessions.delete(stoppedJeevansathiViewerSessions.values().next().value as string);
+      return { ok: true };
+    },
+    'matchmaker:candidates:importJeevansathiViewer': async (_event, args) => {
+      const stopped = () => stoppedJeevansathiViewerSessions.has(args.sessionId);
+      // The page polls this while you browse Matches; overlapping runs would
+      // fight over the debugger, so a second call just says "not ready".
+      if (jeevansathiViewerImportRunning) return { status: 'not-ready' as const };
+      jeevansathiViewerImportRunning = true;
+      try {
+        const id = await browserViewManager.readJeevansathiViewerProfileId(args.tabId);
+        const reference = id ? matchmakerJeevansathiViewerReference(id) : null;
+        if (!id || !reference) return { status: 'not-ready' as const };
+        if (matchmakerAgents.findMatchmakerCandidateBySourceReference(reference)) return { status: 'already-saved' as const };
+        if (!matchmakerOcrAvailable()) throw new Error('Reading screenshots needs the macOS text-recognition helper, which is not available in this build.');
+        // Let a swipe finish: only capture a card that is still current a moment later.
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (stopped() || await browserViewManager.readJeevansathiViewerProfileId(args.tabId) !== id) return { status: 'not-ready' as const };
+        const image = await browserViewManager.captureJeevansathiViewerCard(args.tabId, id);
+        const profileText = await ocrMatchmakerProfile(image);
+        if (stopped()) return { status: 'not-ready' as const };
+        await matchmakerAgents.importMatchmakerCandidateProfile({
+          source: { kind: 'jeevansathi', label: 'Jeevansathi profile screenshot', reference },
+          profileText,
+          image,
+        });
+        return { status: 'imported' as const };
+      } finally {
+        jeevansathiViewerImportRunning = false;
+      }
+    },
     'matchmaker:candidates:importScreenshots': async (event, args) => {
+      const shareUrl = args.jeevansathiShareUrl ? matchmakerJeevansathiShareReference(args.jeevansathiShareUrl) : null;
+      // Identity (for dedupe) is the profile ID; the link itself is only provenance.
+      const shareReference = args.jeevansathiShareUrl ? matchmakerJeevansathiShareIdentity(args.jeevansathiShareUrl) : null;
+      if (args.jeevansathiShareUrl && args.source !== 'jeevansathi') throw new Error('A share link can only be used with the Jeevansathi source.');
+      if (args.jeevansathiShareUrl && (!shareUrl || !shareReference)) {
+        throw new Error('That is not a Jeevansathi share link: it must be an https://www.jeevansathi.com link with a username= parameter. The Matches viewer address will not work.');
+      }
       if (!matchmakerOcrAvailable()) throw new Error('Reading screenshots needs the macOS text-recognition helper, which is not available in this build.');
 
       const win = BrowserWindow.fromWebContents(event.sender);
       const options: Electron.OpenDialogOptions = {
         title: 'Import profile screenshots',
         defaultPath: path.join(os.homedir(), 'Downloads', 'Matchmaker'),
-        properties: ['openFile', 'multiSelections'],
+        properties: shareReference ? ['openFile'] : ['openFile', 'multiSelections'],
         filters: [{ name: 'PNG profile screenshots', extensions: ['png'] }],
       };
       const selection = win
@@ -1871,10 +1917,11 @@ export function setupIpcHandlers() {
       for (const [index, filePath] of selection.filePaths.entries()) {
         const fileName = path.basename(filePath);
         try {
-          // The platform comes from the file name (`shaadi-…`), not a dropdown, so
-          // files from both sites can be imported together and never mislabelled.
+          // The file name's site prefix wins so a batch from both sites is never
+          // mislabelled; the dropdown is only the fallback for unprefixed files.
           const kind = matchmakerSourceKindFromFileName(fileName) ?? args.source;
           if (!kind) throw new Error('Cannot tell which site this is from. File names must start with shaadi- or jeevansathi-.');
+          if (shareReference && kind !== 'jeevansathi') throw new Error('Select a Jeevansathi screenshot for this share link.');
           // The capture's sidecar holds the profile URL; without it the file name
           // is the only reference we have (older captures).
           let profileUrl: string | undefined;
@@ -1884,9 +1931,13 @@ export function setupIpcHandlers() {
             if (typeof sidecar.url === 'string') profileUrl = sidecar.url;
             if (Array.isArray(sidecar.photos)) photoNames = sidecar.photos.filter((name): name is string => typeof name === 'string');
           } catch { /* no sidecar */ }
-          const reference = profileUrl ?? fileName;
+          // 2026-12-24 (review): a capture that already knows its own profile must
+          // not be re-labelled by a pasted link, whether stale or mistaken.
+          if (shareReference && profileUrl) throw new Error('This screenshot already records its own profile link. Import it without a share link.');
+          if (shareReference) photoNames = [];
+          const reference = shareReference ?? profileUrl ?? fileName;
           const alreadyImported = store.candidates.some((candidate) =>
-            candidate.source.reference === reference || candidate.source.reference === fileName);
+            candidate.source.reference === reference || (!shareReference && candidate.source.reference === fileName));
           if (alreadyImported) {
             skipped++;
           } else {
@@ -1905,7 +1956,7 @@ export function setupIpcHandlers() {
               } catch { /* photo file missing: import without it */ }
             }
             const result = await matchmakerAgents.importMatchmakerCandidateProfile({
-              source: { kind, label: `${kind === 'shaadi' ? 'Shaadi.com' : 'Jeevansathi'} screenshot import`, reference },
+              source: { kind, label: `${kind === 'shaadi' ? 'Shaadi.com' : 'Jeevansathi'} screenshot import`, reference, ...(shareUrl ? { url: shareUrl } : {}) },
               profileText,
               image,
               photos,
