@@ -1286,12 +1286,19 @@ export class BrowserViewManager extends EventEmitter {
   // (sharper than cropping the screenshot). The gallery loads each photo when you
   // step to it, so click through "N of M" first. Best-effort: a profile without a
   // gallery, or an image that fails to download, just yields fewer photos.
-  async collectMatchmakerPhotos(tabId: string): Promise<Array<{ bytes: Uint8Array; extension: 'webp' | 'jpg' | 'png'; blurred: boolean }>> {
+  // 2026-12-24 (review): `expectedUrl` is the profile that was captured. The tab
+  // may have moved on while OCR ran; photos from another profile must never be
+  // attached, so nothing is collected unless the tab still shows that profile.
+  async collectMatchmakerPhotos(tabId: string, expectedUrl: string): Promise<Array<{ bytes: Uint8Array; extension: 'webp' | 'jpg' | 'png'; blurred: boolean }>> {
     const tab = this.tabs.get(tabId);
     if (!tab) return [];
     const wc = tab.view.webContents;
     const profileId = matchmakerProfileId(wc.getURL());
     if (!profileId) return [];
+    // The id alone is not identity: the same id under another origin or path is a
+    // different page, so the whole canonical URL must match, here and after the walk.
+    const expected = matchmakerCanonicalProfileUrl(expectedUrl);
+    if (matchmakerCanonicalProfileUrl(wc.getURL()) !== expected) return [];
     try {
       const urls = await wc.executeJavaScript(`(async () => {
         const id = ${JSON.stringify(profileId)};
@@ -1314,6 +1321,8 @@ export class BrowserViewManager extends EventEmitter {
         }
         return found;
       })()`) as string[];
+      // Navigation during the gallery walk means the urls may be mixed.
+      if (matchmakerCanonicalProfileUrl(wc.getURL()) !== expected) return [];
       const picked = pickMatchmakerPhotos(urls, profileId);
       console.log(`[Matchmaker] ${profileId}: page exposed ${urls.length} image urls, ${picked.length} photos picked`);
       const photos: Array<{ bytes: Uint8Array; extension: 'webp' | 'jpg' | 'png'; blurred: boolean }> = [];
@@ -1514,7 +1523,7 @@ export class BrowserViewManager extends EventEmitter {
             throw error;
           });
           // Photos after the screenshot: stepping the gallery changes what is on screen.
-          lastPhotos = canonical(captured.url) === canonical(link) ? await this.collectMatchmakerPhotos(tab.id) : [];
+          lastPhotos = canonical(captured.url) === canonical(link) ? await this.collectMatchmakerPhotos(tab.id, captured.url) : [];
           // 2026-12-24: free accounts get redirected to a "daily recommendations"
           // viewer showing someone else; never save that under this link.
           return canonical(captured.url) === canonical(link) ? captured : null;

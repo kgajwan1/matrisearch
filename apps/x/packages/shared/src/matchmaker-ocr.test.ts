@@ -177,18 +177,26 @@ describe('matchmakerProfileTextFromOcr', () => {
     expect(matchmakerProfileTextFromOcr(unknown)).toBe('Name: Priya\nAge: 27');
   });
 
-  it('keeps the longer reading of a line OCR saw twice', () => {
+  it('merges an identical line read in two overlapping tiles', () => {
     const twice = [
       { x: 2000, y: 1000, text: 'Detailed Profile' },
       { x: 500, y: 900, text: 'Similar Profiles' },
-      { x: 2100, y: 1500, text: 'Brahmin - Gou' },
-      { x: 2105, y: 1508, text: 'Brahmin - Gour' },
+      { x: 2100, y: 1500, text: 'Brahmin - Gour', tile: 0 },
+      { x: 2105, y: 1508, text: 'Brahmin - Gour', tile: 1 },
     ];
     expect(matchmakerProfileTextFromOcr(twice)).toBe('Detailed Profile\nBrahmin - Gour');
   });
-});
 
-describe('matchmakerCandidateNameFromText', () => {
+  it('keeps both readings when overlapping tiles disagree', () => {
+    const text = matchmakerProfileTextFromOcr([
+      { x: 2000, y: 1000, text: 'Detailed Profile' },
+      { x: 2100, y: 1500, text: 'Speaks Hindi', tile: 0 },
+      { x: 2100, y: 1519, text: 'Speaks Sindhi', tile: 1 },
+    ]);
+    expect(text).toContain('Speaks Hindi');
+    expect(text).toContain('Speaks Sindhi');
+  });
+
   it('reads the name from the "About <Name>" heading of a real capture', () => {
     expect(matchmakerCandidateNameFromText(matchmakerProfileTextFromOcr(nikita))).toBe('Nikita R');
   });
@@ -213,5 +221,50 @@ describe('matchmakerCandidateNameFromText', () => {
     expect(matchmakerCandidateNameFromText('Name: \nExperience:...')).toBeNull();
     expect(matchmakerCandidateNameFromText('{"name": "Srinija", "age": "24"}')).toBeNull();
     expect(matchmakerCandidateNameFromText('test')).toBeNull();
+  });
+
+  it('keeps different facts that sit close together', () => {
+    const text = matchmakerProfileTextFromOcr([
+      { x: 700, y: 300, text: 'Detailed Profile' },
+      { x: 700, y: 400, text: '28 yrs, 5\' 4"' },
+      { x: 700, y: 419, text: 'Marketing Professional' },
+      { x: 700, y: 438, text: 'Lives in Alabama' },
+    ]);
+    expect(text).toContain('28 yrs');
+    expect(text).toContain('Marketing Professional');
+    expect(text).toContain('Lives in Alabama');
+  });
+});
+
+describe('OCR line merging keeps facts', () => {
+  it('keeps values that differ only by punctuation', () => {
+    const text = matchmakerProfileTextFromOcr([
+      { x: 700, y: 300, text: 'Detailed Profile' },
+      { x: 700, y: 400, text: 'Income: 1–2 lakh', tile: 0 },
+      { x: 700, y: 419, text: 'Income: 12 lakh', tile: 1 },
+    ]);
+    expect(text).toContain('Income: 1–2 lakh');
+    expect(text).toContain('Income: 12 lakh');
+  });
+
+  it('keeps "Age: 29" next to "Preferred age: 29–35", even from different tiles', () => {
+    for (const tiles of [[0, 0], [0, 1]]) {
+      const text = matchmakerProfileTextFromOcr([
+        { x: 700, y: 300, text: 'Detailed Profile' },
+        { x: 700, y: 400, text: 'Age: 29', tile: tiles[0] },
+        { x: 700, y: 419, text: 'Preferred age: 29–35', tile: tiles[1] },
+      ]);
+      expect(text).toContain('Age: 29');
+      expect(text).toContain('Preferred age: 29–35');
+    }
+  });
+
+  it('does not merge near-identical lines that carry no tile', () => {
+    const text = matchmakerProfileTextFromOcr([
+      { x: 700, y: 300, text: 'Detailed Profile' },
+      { x: 700, y: 400, text: 'Lives in Alabama' },
+      { x: 700, y: 410, text: 'Lives in Alabama' },
+    ]);
+    expect(text.match(/Lives in Alabama/g)).toHaveLength(2);
   });
 });

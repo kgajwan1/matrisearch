@@ -5,7 +5,8 @@
 // The layout shifts between captures (the sidebar was at x=533 in one and x=99
 // in another), so we anchor on landmarks rather than fixed pixel positions.
 
-export interface MatchmakerOcrLine { x: number; y: number; text: string }
+// `tile` is the OCR tile a line was read from; only the same printed line read in two overlapping tiles may be merged.
+export interface MatchmakerOcrLine { x: number; y: number; text: string; tile?: number }
 
 const SIDEBAR_HEADING = /^(similar profiles|new matches|recently viewed|success stories|more matches)$/i;
 const PROFILE_TAB = /^detailed profile$/i;
@@ -16,12 +17,23 @@ const KEEP_LEFT_COLUMN = /verified|verification/i;
 const HEADER_HEIGHT = 250;
 const ROW_TOLERANCE = 25;
 
+// Two readings of the same printed line. Only an identical reading counts (exact text: punctuation and case can change a value, e.g. "1–2 lakh" vs "12 lakh"):
+// "Speaks Hindi" and "Speaks Sindhi" are one letter apart but different facts, and
+// when two readings disagree it is safer to keep both than to guess which is right.
+function sameLineText(a: string, b: string): boolean {
+  return a.trim() === b.trim();
+}
+
 function dedupe(lines: MatchmakerOcrLine[]): MatchmakerOcrLine[] {
-  // A line inside two overlapping OCR tiles can be read twice, sometimes with
-  // slightly different text; keep the longer reading.
+  // A line inside two overlapping OCR tiles is read twice, so an identical
+  // reading in the other tile is dropped. 2026-12-24 (review): being
+  // close is not enough — age, job and city sit ~19 px apart and are different
+  // facts, and "Age: 29" is a substring of "Preferred age: 29–35" — so a twin must
+  // come from a different tile and read identically. Lines with no
+  // tile are never merged: a duplicate line is harmless, a lost fact is not.
   const kept: MatchmakerOcrLine[] = [];
   for (const line of lines) {
-    const twin = kept.findIndex((other) => Math.abs(other.y - line.y) <= 20 && Math.abs(other.x - line.x) <= 60);
+    const twin = kept.findIndex((other) => Math.abs(other.y - line.y) <= 20 && Math.abs(other.x - line.x) <= 60 && other.tile !== undefined && line.tile !== undefined && other.tile !== line.tile && sameLineText(other.text, line.text));
     if (twin === -1) kept.push(line);
     else if (line.text.length > kept[twin].text.length) kept[twin] = line;
   }

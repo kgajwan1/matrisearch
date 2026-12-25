@@ -1844,7 +1844,7 @@ export function setupIpcHandlers() {
       const existing = reference ? matchmakerAgents.findMatchmakerCandidateBySourceReference(reference) : undefined;
       if (existing) return { candidate: existing, store: matchmakerCandidates.loadMatchmakerCandidateStore() };
       const profileText = await ocrMatchmakerProfile(capture.image);
-      const photos = await browserViewManager.collectMatchmakerPhotos(args.tabId);
+      const photos = await browserViewManager.collectMatchmakerPhotos(args.tabId, capture.url);
       return await matchmakerAgents.importMatchmakerCandidateScreenshot({ ...capture, profileText, photos });
     },
     'matchmaker:candidates:importScreenshots': async (event, args) => {

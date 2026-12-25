@@ -7,7 +7,7 @@ import Foundation
 import Vision
 import AppKit
 
-struct Line: Encodable { let x: Int; let y: Int; let text: String }
+struct Line: Encodable { let x: Int; let y: Int; let text: String; let tile: Int }
 struct Output: Encodable { let width: Int; let height: Int; let lines: [Line] }
 
 guard CommandLine.arguments.count > 1,
@@ -22,6 +22,7 @@ let width = cg.width, height = cg.height
 let tileHeight = 3000, overlap = 150
 var found: [Line] = []
 var top = 0
+var tileIndex = 0
 while top < height {
   let h = min(tileHeight, height - top)
   guard let tile = cg.cropping(to: CGRect(x: 0, y: top, width: width, height: h)) else { break }
@@ -35,10 +36,11 @@ while top < height {
   for observation in request.results ?? [] {
     guard let candidate = observation.topCandidates(1).first else { continue }
     let box = observation.boundingBox // normalised, origin bottom-left
-    found.append(Line(x: Int(box.minX * Double(width)), y: top + Int((1 - box.maxY) * Double(h)), text: candidate.string))
+    found.append(Line(x: Int(box.minX * Double(width)), y: top + Int((1 - box.maxY) * Double(h)), text: candidate.string, tile: tileIndex))
   }
   if top + h >= height { break }
   top += tileHeight - overlap
+  tileIndex += 1
 }
 
 // Drop the duplicate a line gets when it falls inside two overlapping tiles.
