@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { captureMatchmakerProfileScreenshot } from './matchmaker-browser.js';
-import { matchmakerSourceFromProfileUrl } from './matchmaker.js';
+import { matchmakerCanonicalProfileUrl, matchmakerProfileId, matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from './matchmaker.js';
 
 describe('Matchmaker profile source detection', () => {
   it('recognizes Jeevansathi profile URLs and preserves the reference', () => {
@@ -81,5 +81,27 @@ describe('Matchmaker profile screenshot capture', () => {
         return { toPNG: () => new Uint8Array([1]) };
       },
     }, async () => undefined)).rejects.toThrow(/page changed during capture/);
+  });
+});
+
+describe('Matchmaker capture identity', () => {
+  it('identifies a profile by its id, ignoring tracking parameters', () => {
+    const a = 'https://my.shaadi.com/profile?profileid=DSHv0256259&evt_ref=abc&pg_searchresults_id=x';
+    const b = 'https://my.shaadi.com/profile?profileid=DSHv0256259&np=via-prev';
+    expect(matchmakerProfileId(a)).toBe('DSHv0256259');
+    expect(matchmakerCanonicalProfileUrl(a)).toBe(matchmakerCanonicalProfileUrl(b));
+    expect(matchmakerSourceFromProfileUrl(a)?.reference).toBe('https://my.shaadi.com/profile?profileid=DSHv0256259');
+  });
+
+  it('rejects placeholder ids and unrelated urls', () => {
+    expect(matchmakerProfileId('https://my.shaadi.com/profile?profileid=undefined')).toBeNull();
+    expect(matchmakerProfileId('https://my.shaadi.com/profile')).toBeNull();
+    expect(matchmakerCanonicalProfileUrl('https://example.com/x')).toBe('https://example.com/x');
+  });
+
+  it('reads the platform from a capture file name', () => {
+    expect(matchmakerSourceKindFromFileName('shaadi-DSHv0256259.png')).toBe('shaadi');
+    expect(matchmakerSourceKindFromFileName('Jeevansathi-abc123.png')).toBe('jeevansathi');
+    expect(matchmakerSourceKindFromFileName('IMG_0001.png')).toBeNull();
   });
 });

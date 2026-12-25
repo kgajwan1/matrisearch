@@ -12,6 +12,7 @@ import {
   matchmakerSourceFromProfileUrl,
   type MatchmakerCandidate,
   type MatchmakerCandidateAnalysis,
+  type MatchmakerCandidateFinding,
   type MatchmakerCandidateStore,
   type MatchmakerPreferenceProposal,
   type MatchmakerPreferenceState,
@@ -19,6 +20,7 @@ import {
   type MatchmakerStrategistCandidate,
   type MatchmakerStrategistRecommendation,
 } from '@x/shared/dist/matchmaker.js';
+import { matchmakerCandidateNameFromText } from '@x/shared/dist/matchmaker-ocr.js';
 import { captureLlmUsage } from '../analytics/usage.js';
 import container from '../di/container.js';
 import { createLanguageModel } from '../models/models.js';
@@ -205,62 +207,71 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
 
   const criterionIds = new Set(active.criteria.map((criterion) => criterion.id));
   for (const fact of result.facts) requireEvidenceExcerpt(candidate.originalProfile, fact.sourceExcerpt);
+  // 2026-12-24: the local model sometimes returns a finding for a criterion that
+  // does not exist (e.g. "N/A") or skips one. Failing the whole analysis threw
+  // away good facts, so unmatched findings are discarded and any criterion left
+  // without a finding is recorded as "unknown" — the same rule the analyst is
+  // given for missing evidence, never a guessed alignment or mismatch.
+  const findings: MatchmakerCandidateFinding[] = [];
   for (const finding of result.findings) {
-    if (!criterionIds.has(finding.criterionId)) throw new Error(`Candidate Analyst referenced an unknown criterion: ${finding.criterionId}`);
+    if (!criterionIds.has(finding.criterionId) || findings.some((kept) => kept.criterionId === finding.criterionId)) continue;
     for (const excerpt of finding.evidenceExcerpts) requireEvidenceExcerpt(candidate.originalProfile, excerpt);
     if (finding.status !== 'unknown' && finding.evidenceExcerpts.length === 0) {
       throw new Error('Candidate Analyst returned an alignment finding without cited evidence.');
     }
+    findings.push(finding);
   }
-  if (result.findings.length !== active.criteria.length
-    || new Set(result.findings.map((finding) => finding.criterionId)).size !== result.findings.length) {
-    throw new Error('Candidate Analyst did not return exactly one finding for each approved criterion.');
+  for (const criterion of active.criteria) {
+    if (!findings.some((finding) => finding.criterionId === criterion.id)) {
+      findings.push({ criterionId: criterion.id, status: 'unknown', explanation: 'The analyst returned no usable finding for this criterion.', evidenceExcerpts: [] });
+    }
   }
 
   const facts = result.facts.map((fact) => MatchmakerCandidateFactSchema.parse({ id: randomUUID(), ...fact }));
   const unansweredQuestions = result.unansweredQuestions.map((question) => MatchmakerCandidateQuestionSchema.parse({ id: randomUUID(), question }));
-  const analysis = MatchmakerCandidateAnalysisSchema.parse({ preferenceVersionId: active.id, findings: result.findings });
+  const analysis = MatchmakerCandidateAnalysisSchema.parse({ preferenceVersionId: active.id, findings });
   const nextStore = candidatesStore.saveMatchmakerCandidateEvidence(candidate.id, { facts, unansweredQuestions, analysis });
   const updatedCandidate = nextStore.candidates.find((item) => item.id === candidate.id);
   if (!updatedCandidate) throw new Error(`Candidate disappeared after analysis: ${candidate.id}`);
   return { candidate: MatchmakerCandidateSchema.parse(updatedCandidate), analysis, store: nextStore };
 }
 
+// 2026-12-24: profile text now comes from on-device OCR (done by the caller),
+// not Gemma. Gemma invented a different person's profile when shown a tall
+// full-page capture; OCR can only return text that is in the pixels.
+export function findMatchmakerCandidateBySourceReference(reference: string): MatchmakerCandidate | undefined {
+  return candidatesStore.loadMatchmakerCandidateStore().candidates.find((candidate) => candidate.source.reference === reference);
+}
+
 export async function importMatchmakerCandidateScreenshot(input: {
   url: string;
   image: Uint8Array;
+  profileText: string;
+  photos?: candidatesStore.MatchmakerCandidatePhotoInput[];
 }): Promise<{ candidate: MatchmakerCandidate; store: MatchmakerCandidateStore }> {
   const source = matchmakerSourceFromProfileUrl(input.url);
   if (!source) throw new Error('Automatic Matchmaker intake only supports profile pages from Jeevansathi and Shaadi.com.');
-  if (input.image.length === 0) throw new Error('The browser screenshot is empty.');
-  const currentStore = candidatesStore.loadMatchmakerCandidateStore();
-  const existingCandidate = currentStore.candidates.find((candidate) => candidate.source.reference === source.reference);
-  if (existingCandidate) return { candidate: existingCandidate, store: currentStore };
+  return importMatchmakerCandidateProfile({ source, profileText: input.profileText, image: input.image, photos: input.photos });
+}
 
-  const imageBase64 = Buffer.from(input.image).toString('base64');
-  const result = await generateStructured({
-    subUseCase: 'matchmaker_profile_screenshot_transcription',
-    system: [
-      'Transcribe the visible candidate profile in the supplied screenshot into plain text.',
-      'Preserve names, labels, values, and wording as shown. Do not infer, summarize, or add information.',
-      'Exclude browser chrome, site navigation, advertisements, and unrelated profiles.',
-      'If no candidate profile is clearly visible, return an empty profileText.',
-    ].join(' '),
-    messages: [{
-      role: 'user',
-      content: [
-        { type: 'text', text: 'Transcribe the visible candidate profile from this screenshot.' },
-        { type: 'file', data: imageBase64, mediaType: 'image/png' },
-      ],
-    }],
-    schema: z.object({ profileText: z.string() }),
-  });
-  if (!result.profileText.trim()) throw new Error('No candidate profile text was detected in the screenshot.');
+export async function importMatchmakerCandidateProfile(input: {
+  source: MatchmakerCandidate['source'];
+  profileText: string;
+  image: Uint8Array;
+  photos?: candidatesStore.MatchmakerCandidatePhotoInput[];
+}): Promise<{ candidate: MatchmakerCandidate; store: MatchmakerCandidateStore }> {
+  const source = MatchmakerCandidateSchema.shape.source.parse(input.source);
+  if (input.image.length === 0) throw new Error('The profile screenshot is empty.');
+  const existing = source.reference ? findMatchmakerCandidateBySourceReference(source.reference) : undefined;
+  if (existing) return { candidate: existing, store: candidatesStore.loadMatchmakerCandidateStore() };
+  if (!input.profileText.trim()) throw new Error('No candidate profile text was detected in the screenshot.');
 
   const candidate = candidatesStore.createMatchmakerCandidate({
-    originalProfile: result.profileText,
+    originalProfile: input.profileText,
     source,
+    displayName: matchmakerCandidateNameFromText(input.profileText) ?? undefined,
     screenshot: input.image,
+    photos: input.photos,
   });
   return { candidate, store: candidatesStore.loadMatchmakerCandidateStore() };
 }

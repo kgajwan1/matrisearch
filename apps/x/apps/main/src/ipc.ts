@@ -65,6 +65,9 @@ import { getDefaultModelAndProvider } from '@x/core/dist/models/defaults.js';
 import * as matchmakerAgents from '@x/core/dist/matchmaker/agents.js';
 import * as matchmakerCandidates from '@x/core/dist/matchmaker/candidates.js';
 import * as matchmakerPreferences from '@x/core/dist/matchmaker/preferences.js';
+import { matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from '@x/shared/dist/matchmaker.js';
+import { matchmakerCandidateNameFromText } from '@x/shared/dist/matchmaker-ocr.js';
+import { matchmakerOcrAvailable, ocrMatchmakerProfile } from './matchmaker-ocr.js';
 import { browserViewManager } from './browser/view.js';
 import { isSignedIn } from '@x/core/dist/account/account.js';
 import type { IModelConfigRepo } from '@x/core/dist/models/repo.js';
@@ -1794,15 +1797,148 @@ export function setupIpcHandlers() {
       const image = matchmakerCandidates.loadMatchmakerCandidateScreenshot(args.candidateId);
       return { dataUrl: image ? `data:image/png;base64,${Buffer.from(image).toString('base64')}` : null };
     },
+    'matchmaker:candidates:delete': async (_event, args) => {
+      return { store: matchmakerCandidates.deleteMatchmakerCandidate(args.candidateId) };
+    },
+    'matchmaker:candidates:updateNames': async () => {
+      let store = matchmakerCandidates.loadMatchmakerCandidateStore();
+      let updated = 0;
+      let unresolved = 0;
+      for (const candidate of store.candidates) {
+        if (candidate.displayName) continue;
+        let name: string | null = null;
+        // The screenshot is the ground truth: older saved text came from Gemma
+        // and can be empty or wrong, so read the image first.
+        if (candidate.sourceScreenshotPath && matchmakerOcrAvailable()) {
+          try {
+            const image = matchmakerCandidates.loadMatchmakerCandidateScreenshot(candidate.id);
+            if (image) name = matchmakerCandidateNameFromText(await ocrMatchmakerProfile(image));
+          } catch { /* fall back to the saved text */ }
+        }
+        name ??= matchmakerCandidateNameFromText(candidate.originalProfile);
+        if (name) {
+          store = matchmakerCandidates.setMatchmakerCandidateDisplayName(candidate.id, name);
+          updated++;
+        } else {
+          unresolved++;
+        }
+      }
+      return { store, updated, unresolved };
+    },
+    'matchmaker:candidates:getPhotos': async (_event, args) => {
+      const photos = matchmakerCandidates.loadMatchmakerCandidatePhotos(args.candidateId);
+      return {
+        photos: photos.map((photo) => ({
+          dataUrl: `data:${photo.mimeType};base64,${Buffer.from(photo.bytes).toString('base64')}`,
+          blurred: photo.blurred,
+        })),
+      };
+    },
     'matchmaker:candidates:create': async (_event, args) => {
       return matchmakerCandidates.createMatchmakerCandidate(args);
     },
     'matchmaker:candidates:importBrowserProfile': async (_event, args) => {
       const capture = await browserViewManager.captureMatchmakerProfile(args.tabId);
-      return await matchmakerAgents.importMatchmakerCandidateScreenshot(capture);
+      // Skip OCR when this profile is already saved.
+      const reference = matchmakerSourceFromProfileUrl(capture.url)?.reference;
+      const existing = reference ? matchmakerAgents.findMatchmakerCandidateBySourceReference(reference) : undefined;
+      if (existing) return { candidate: existing, store: matchmakerCandidates.loadMatchmakerCandidateStore() };
+      const profileText = await ocrMatchmakerProfile(capture.image);
+      const photos = await browserViewManager.collectMatchmakerPhotos(args.tabId);
+      return await matchmakerAgents.importMatchmakerCandidateScreenshot({ ...capture, profileText, photos });
+    },
+    'matchmaker:candidates:importScreenshots': async (event, args) => {
+      if (!matchmakerOcrAvailable()) throw new Error('Reading screenshots needs the macOS text-recognition helper, which is not available in this build.');
+
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const options: Electron.OpenDialogOptions = {
+        title: 'Import profile screenshots',
+        defaultPath: path.join(os.homedir(), 'Downloads', 'Matchmaker'),
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'PNG profile screenshots', extensions: ['png'] }],
+      };
+      const selection = win
+        ? await dialog.showOpenDialog(win, options)
+        : await dialog.showOpenDialog(options);
+      if (selection.canceled || selection.filePaths.length === 0) {
+        return { store: matchmakerCandidates.loadMatchmakerCandidateStore(), imported: 0, skipped: 0, failures: [], cancelled: true };
+      }
+
+      let store = matchmakerCandidates.loadMatchmakerCandidateStore();
+      let imported = 0;
+      let skipped = 0;
+      const failures: Array<{ fileName: string; error: string }> = [];
+      for (const [index, filePath] of selection.filePaths.entries()) {
+        const fileName = path.basename(filePath);
+        try {
+          // The platform comes from the file name (`shaadi-…`), not a dropdown, so
+          // files from both sites can be imported together and never mislabelled.
+          const kind = matchmakerSourceKindFromFileName(fileName) ?? args.source;
+          if (!kind) throw new Error('Cannot tell which site this is from. File names must start with shaadi- or jeevansathi-.');
+          // The capture's sidecar holds the profile URL; without it the file name
+          // is the only reference we have (older captures).
+          let profileUrl: string | undefined;
+          let photoNames: string[] = [];
+          try {
+            const sidecar = JSON.parse(await fs.readFile(filePath.replace(/\.png$/i, '.json'), 'utf8')) as { url?: unknown; photos?: unknown };
+            if (typeof sidecar.url === 'string') profileUrl = sidecar.url;
+            if (Array.isArray(sidecar.photos)) photoNames = sidecar.photos.filter((name): name is string => typeof name === 'string');
+          } catch { /* no sidecar */ }
+          const reference = profileUrl ?? fileName;
+          const alreadyImported = store.candidates.some((candidate) =>
+            candidate.source.reference === reference || candidate.source.reference === fileName);
+          if (alreadyImported) {
+            skipped++;
+          } else {
+            const image = new Uint8Array(await fs.readFile(filePath));
+            const profileText = await ocrMatchmakerProfile(image);
+            // Photo names come from a file on disk, so only read ones that stay inside
+            // the screenshot's own folder and look like images we wrote.
+            const folder = path.dirname(filePath);
+            const photos: Array<{ bytes: Uint8Array; extension: 'webp' | 'jpg' | 'png'; blurred: boolean }> = [];
+            for (const name of photoNames) {
+              const resolved = path.resolve(folder, name);
+              const extension = /\.(webp|jpg|png)$/i.exec(resolved)?.[1].toLowerCase() as 'webp' | 'jpg' | 'png' | undefined;
+              if (!extension || !resolved.startsWith(path.join(folder, 'photos') + path.sep)) continue;
+              try {
+                photos.push({ bytes: new Uint8Array(await fs.readFile(resolved)), extension, blurred: /-blur\./i.test(resolved) });
+              } catch { /* photo file missing: import without it */ }
+            }
+            const result = await matchmakerAgents.importMatchmakerCandidateProfile({
+              source: { kind, label: `${kind === 'shaadi' ? 'Shaadi.com' : 'Jeevansathi'} screenshot import`, reference },
+              profileText,
+              image,
+              photos,
+            });
+            store = result.store;
+            imported++;
+          }
+        } catch (error) {
+          failures.push({ fileName, error: error instanceof Error ? error.message : String(error) });
+        }
+        event.sender.send('matchmaker:candidates:importProgress', {
+          completed: index + 1,
+          total: selection.filePaths.length,
+          fileName,
+        });
+      }
+      return { store, imported, skipped, failures, cancelled: false };
     },
     'matchmaker:crawl:run': async (_event, args) => {
-      return await browserViewManager.runMatchmakerCrawl(args.cap);
+      // Each captured profile is also read (OCR) and saved as a candidate, so the
+      // run needs no separate import step. Files in Downloads are written first;
+      // an import failure is logged and the run carries on.
+      return await browserViewManager.runMatchmakerCrawl(args.cap, async (profile) => {
+        try {
+          if (!matchmakerOcrAvailable()) return;
+          const reference = matchmakerSourceFromProfileUrl(profile.url)?.reference;
+          if (reference && matchmakerAgents.findMatchmakerCandidateBySourceReference(reference)) return;
+          const profileText = await ocrMatchmakerProfile(profile.image);
+          await matchmakerAgents.importMatchmakerCandidateScreenshot({ ...profile, profileText });
+        } catch (error) {
+          console.warn('[Matchmaker] captured but could not import', profile.url, error);
+        }
+      });
     },
     'matchmaker:crawl:stop': async () => {
       return { ok: browserViewManager.stopMatchmakerCrawl() };

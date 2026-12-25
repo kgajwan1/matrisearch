@@ -130,14 +130,14 @@ describe('Matchmaker agents', () => {
     expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(2);
   });
 
-  it('reads a profile screenshot and persists the candidate with its source', async () => {
-    mocks.generated = { profileText: 'Name: Example\nLocation: Seattle' };
+  it('persists an imported profile screenshot with its OCR text and source', async () => {
     const agents = await loadAgents();
     const image = new Uint8Array([1, 2, 3]);
 
     const result = await agents.importMatchmakerCandidateScreenshot({
       url: 'https://www.shaadi.com/profile?profileid=example',
       image,
+      profileText: 'Name: Example\nLocation: Seattle',
     });
 
     expect(result.candidate).toMatchObject({
@@ -154,23 +154,110 @@ describe('Matchmaker agents', () => {
     const candidateStore = await import('./candidates.js');
     expect(candidateStore.loadMatchmakerCandidateStore().candidates).toContainEqual(result.candidate);
     expect(candidateStore.loadMatchmakerCandidateScreenshot(result.candidate.id)).toEqual(image);
-    expect(mocks.generateObjectSafe).toHaveBeenCalledWith(expect.objectContaining({
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'text', text: 'Transcribe the visible candidate profile from this screenshot.' },
-          { type: 'file', data: Buffer.from(image).toString('base64'), mediaType: 'image/png' },
-        ],
-      }],
-    }));
     const duplicate = await agents.importMatchmakerCandidateScreenshot({
       url: 'https://www.shaadi.com/profile?profileid=example',
       image,
+      profileText: 'ignored: already saved',
     });
     expect(duplicate.candidate.id).toBe(result.candidate.id);
-    expect(mocks.generateObjectSafe).toHaveBeenCalledOnce();
-    await expect(agents.importMatchmakerCandidateScreenshot({ url: 'https://www.shaadi.com/login', image }))
+    expect(duplicate.candidate.originalProfile).toBe('Name: Example\nLocation: Seattle');
+    await expect(agents.importMatchmakerCandidateScreenshot({ url: 'https://www.shaadi.com/login', image, profileText: 'x' }))
       .rejects.toThrow(/only supports profile pages/);
+  });
+
+  it('imports a local screenshot with a filename source reference', async () => {
+    const agents = await loadAgents();
+    const result = await agents.importMatchmakerCandidateProfile({
+      source: { kind: 'shaadi', label: 'Shaadi.com screenshot import', reference: 'shaadi-profile.png' },
+      profileText: 'Name: Local profile',
+      image: new Uint8Array([4, 5, 6]),
+    });
+
+    expect(result.candidate).toMatchObject({
+      originalProfile: 'Name: Local profile',
+      source: { kind: 'shaadi', reference: 'shaadi-profile.png' },
+      sourceScreenshotPath: expect.stringContaining('candidate-'),
+    });
+  });
+
+  it('saves profile photos with the candidate and reads them back, flagging blurred ones', async () => {
+    const agents = await loadAgents();
+    const candidates = await import('./candidates.js');
+    const sharp = new Uint8Array([9, 9, 9]);
+    const blurred = new Uint8Array([8, 8]);
+    const result = await agents.importMatchmakerCandidateProfile({
+      source: { kind: 'shaadi', label: 'Shaadi.com screenshot import', reference: 'https://my.shaadi.com/profile?profileid=PHOTO12345' },
+      profileText: 'Name: Priya',
+      image: new Uint8Array([1]),
+      photos: [{ bytes: sharp, extension: 'webp', blurred: false }, { bytes: blurred, extension: 'jpg', blurred: true }],
+    });
+
+    expect(result.candidate.photoPaths).toHaveLength(2);
+    expect(candidates.loadMatchmakerCandidatePhotos(result.candidate.id)).toEqual([
+      { bytes: sharp, mimeType: 'image/webp', blurred: false },
+      { bytes: blurred, mimeType: 'image/jpeg', blurred: true },
+    ]);
+  });
+
+  it('derives a display name at import, and renames without touching the original text', async () => {
+    const agents = await loadAgents();
+    const candidates = await import('./candidates.js');
+    const result = await agents.importMatchmakerCandidateProfile({
+      source: { kind: 'shaadi', label: 'Shaadi.com screenshot import', reference: 'https://my.shaadi.com/profile?profileid=NAME123456' },
+      profileText: 'Aayushi G Đ | Preferred\nAbout Aayushi G\nID: SH21851909',
+      image: new Uint8Array([1]),
+    });
+    expect(result.candidate.displayName).toBe('Aayushi G');
+
+    const before = candidates.loadMatchmakerCandidateStore().candidates[0];
+    const store = candidates.setMatchmakerCandidateDisplayName(before.id, 'Aayushi Gupta');
+    const after = store.candidates[0];
+    expect(after.displayName).toBe('Aayushi Gupta');
+    expect(after.originalProfile).toBe(before.originalProfile);
+    expect(after.evidenceRevision).toBe(before.evidenceRevision);
+    expect(after.evidenceRevisions).toEqual(before.evidenceRevisions);
+  });
+
+  it('replaces a candidate\'s text with a fresh empty evidence revision, keeping history', async () => {
+    const candidates = await import('./candidates.js');
+    const created = candidates.createMatchmakerCandidate({
+      originalProfile: 'Name: Invented Person',
+      source: { kind: 'shaadi', label: 'Shaadi.com profile screenshot', reference: 'https://my.shaadi.com/profile?profileid=REPL123456' },
+    });
+    const store = candidates.replaceMatchmakerCandidateProfile(created.id, { profileText: 'About Real Name', displayName: 'Real Name' });
+    const replaced = store.candidates.find((candidate) => candidate.id === created.id)!;
+    expect(replaced).toMatchObject({ originalProfile: 'About Real Name', displayName: 'Real Name', evidenceRevision: 2, facts: [] });
+    expect(replaced.analysis).toBeUndefined();
+    expect(replaced.evidenceRevisions.map((revision) => revision.revision)).toEqual([1, 2]);
+    expect(() => candidates.replaceMatchmakerCandidateProfile(created.id, { profileText: '  ' })).toThrow(/empty/);
+  });
+
+  it('deletes a candidate with its screenshot, photos and records', async () => {
+    const candidates = await import('./candidates.js');
+    const keep = candidates.createMatchmakerCandidate({ originalProfile: 'Keep me', source: { kind: 'manual', label: 'User entry' } });
+    const drop = candidates.createMatchmakerCandidate({
+      originalProfile: 'Drop me',
+      source: { kind: 'manual', label: 'User entry' },
+      screenshot: new Uint8Array([1, 2, 3]),
+      photos: [{ bytes: new Uint8Array([4]), extension: 'jpg', blurred: false }],
+    });
+    const before = candidates.loadMatchmakerCandidateStore().candidates.find((item) => item.id === drop.id)!;
+    const store = candidates.deleteMatchmakerCandidate(drop.id);
+    expect(store.candidates.map((item) => item.id)).toEqual([keep.id]);
+    expect(candidates.loadMatchmakerCandidateStore().candidates).toHaveLength(1);
+    const files = [before.sourceScreenshotPath, ...(before.photoPaths ?? [])].filter(Boolean) as string[];
+    expect(files).toHaveLength(2);
+    for (const relative of files) await expect(fs.access(path.join(tmpDir, relative))).rejects.toThrow();
+    expect(() => candidates.deleteMatchmakerCandidate(drop.id)).toThrow(/not found/);
+  });
+
+  it('refuses to save a candidate when OCR found no profile text', async () => {
+    const agents = await loadAgents();
+    await expect(agents.importMatchmakerCandidateProfile({
+      source: { kind: 'shaadi', label: 'Shaadi.com screenshot import', reference: 'empty.png' },
+      profileText: '   ',
+      image: new Uint8Array([1]),
+    })).rejects.toThrow(/No candidate profile text/);
   });
 
   it('marks absent criteria evidence as unknown instead of inventing an answer', async () => {
@@ -190,8 +277,12 @@ describe('Matchmaker agents', () => {
       findings: [],
     };
     const agents = await loadAgents();
-    await expect(agents.runMatchmakerCandidateAnalyst(candidate.id)).rejects.toThrow(/exactly one finding/);
-    expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(1);
+    // A missing finding, or one naming a criterion that does not exist ("N/A"),
+    // is recorded as unknown instead of failing the whole analysis.
+    mocks.generated = { ...mocks.generated as object, findings: [{ criterionId: 'N/A', status: 'unknown', explanation: 'x', evidenceExcerpts: [] }] };
+    const lenient = await agents.runMatchmakerCandidateAnalyst(candidate.id);
+    expect(lenient.analysis.findings).toEqual([expect.objectContaining({ criterionId: 'smoker', status: 'unknown', evidenceExcerpts: [] })]);
+    expect(lenient.candidate.facts).toHaveLength(1);
 
     mocks.generated = {
       facts: [{ label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' }],

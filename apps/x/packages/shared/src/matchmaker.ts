@@ -98,6 +98,10 @@ export const MatchmakerCandidateSchema = z.object({
   originalProfile: z.string().min(1),
   source: MatchmakerCandidateSourceSchema,
   sourceScreenshotPath: z.string().min(1).optional(),
+  // Short name for the card, derived separately from the (never edited) original text.
+  displayName: z.string().min(1).optional(),
+  // The person's profile photos (relative to the work dir), in gallery order.
+  photoPaths: z.array(z.string().min(1)).optional(),
   evidenceRevision: z.number().int().positive(),
   facts: z.array(MatchmakerCandidateFactSchema),
   unansweredQuestions: z.array(MatchmakerCandidateQuestionSchema),
@@ -181,6 +185,34 @@ export type MatchmakerReviewDecision = z.infer<typeof MatchmakerReviewDecisionSc
 export type MatchmakerReviewFeedback = z.infer<typeof MatchmakerReviewFeedbackSchema>;
 export type MatchmakerCandidateStore = z.infer<typeof MatchmakerCandidateStoreSchema>;
 
+// 2026-12-24: the same person is linked with different tracking parameters
+// (evt_ref, pg_searchresults_id...), so a profile's identity is its
+// profileid when it has one. Used for dedupe, file names and the saved source.
+export function matchmakerProfileId(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl);
+    const id = url.searchParams.get('profileid') ?? url.searchParams.get('profile_id');
+    // The site emits the literal string "undefined" for cards it failed to fill.
+    return id && /^[A-Za-z0-9]{6,}$/.test(id) && !/^(undefined|null|nan)$/i.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function matchmakerCanonicalProfileUrl(rawUrl: string): string {
+  const id = matchmakerProfileId(rawUrl);
+  if (!id) return rawUrl;
+  const url = new URL(rawUrl);
+  return `${url.origin}${url.pathname}?profileid=${id}`;
+}
+
+// Capture files are named `<site>-<profileid>.png`; the site prefix tells the
+// importer which platform a file came from, so it never trusts a dropdown.
+export function matchmakerSourceKindFromFileName(fileName: string): 'shaadi' | 'jeevansathi' | null {
+  const prefix = /^(shaadi|jeevansathi)-/i.exec(fileName)?.[1].toLowerCase();
+  return prefix === 'shaadi' || prefix === 'jeevansathi' ? prefix : null;
+}
+
 export function matchmakerSourceFromProfileUrl(rawUrl: string): MatchmakerCandidateSource | null {
   let url: URL;
   try {
@@ -211,6 +243,6 @@ export function matchmakerSourceFromProfileUrl(rawUrl: string): MatchmakerCandid
   if (!jeevansathiProfile && !shaadiProfile) return null;
 
   return jeevansathi
-    ? { kind: 'jeevansathi', label: 'Jeevansathi profile screenshot', reference: url.href }
-    : { kind: 'shaadi', label: 'Shaadi.com profile screenshot', reference: url.href };
+    ? { kind: 'jeevansathi', label: 'Jeevansathi profile screenshot', reference: matchmakerCanonicalProfileUrl(url.href) }
+    : { kind: 'shaadi', label: 'Shaadi.com profile screenshot', reference: matchmakerCanonicalProfileUrl(url.href) };
 }

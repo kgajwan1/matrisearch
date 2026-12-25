@@ -64,7 +64,7 @@ it.each([
     }
     throw new Error(`Unexpected IPC channel: ${channel}`);
   });
-  vi.stubGlobal('ipc', { invoke });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
 
   const app = render(<MatchmakerAgentsPanel />);
   fireEvent.change(app.getByLabelText('Profile source'), { target: { value: kind } });
@@ -106,7 +106,7 @@ it('saves profile facts separately and requires approval for directly edited cri
     if (channel === 'matchmaker:preferences:resolve') return approved;
     throw new Error(`Unexpected IPC channel: ${channel}`);
   });
-  vi.stubGlobal('ipc', { invoke });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
 
   const app = render(<MatchmakerAgentsPanel />);
   fireEvent.click(await app.findByRole('button', { name: 'Add profile fact' }));
@@ -163,7 +163,7 @@ it('corrects a candidate fact and displays the corrected value', async () => {
     if (channel === 'matchmaker:candidates:correctFact') return { ...emptyCandidateStore(), candidates: [corrected] };
     throw new Error(`Unexpected IPC channel: ${channel}`);
   });
-  vi.stubGlobal('ipc', { invoke });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
 
   const app = render(<MatchmakerAgentsPanel />);
   fireEvent.click(await app.findByRole('button', { name: 'Select to review' }));
@@ -178,7 +178,7 @@ it('corrects a candidate fact and displays the corrected value', async () => {
   expect(app.getByText(/Correction history/)).toBeInTheDocument();
 });
 
-it('shows the saved screenshot and full transcript for an imported candidate', async () => {
+it('shows the saved photos, screenshot and full transcript for an imported candidate', async () => {
   const candidate = {
     id: 'candidate-shaadi',
     createdAt: '2026-12-22T00:00:00.000Z',
@@ -186,6 +186,7 @@ it('shows the saved screenshot and full transcript for an imported candidate', a
     originalProfile: 'Profile ID: Example\nAge: 28 years\nLocation: Mississauga, Canada',
     source: { kind: 'shaadi', label: 'Shaadi.com profile screenshot', reference: 'https://my.shaadi.com/profile?profileid=example' },
     sourceScreenshotPath: 'config/matchmaker-candidate-screenshots/candidate-shaadi.png',
+    photoPaths: ['config/matchmaker-candidate-photos/candidate-shaadi-1.webp', 'config/matchmaker-candidate-photos/candidate-shaadi-2-blur.webp'],
     evidenceRevision: 1,
     facts: [],
     unansweredQuestions: [],
@@ -197,15 +198,86 @@ it('shows the saved screenshot and full transcript for an imported candidate', a
     if (channel === 'matchmaker:preferences:get') return emptyPreferences();
     if (channel === 'matchmaker:candidates:get') return { ...emptyCandidateStore(), candidates: [candidate] };
     if (channel === 'matchmaker:candidates:getScreenshot') return { dataUrl: 'data:image/png;base64,dGVzdA==' };
+    if (channel === 'matchmaker:candidates:getPhotos') return { photos: [{ dataUrl: 'data:image/webp;base64,YQ==', blurred: false }, { dataUrl: 'data:image/webp;base64,Yg==', blurred: true }] };
     throw new Error(`Unexpected IPC channel: ${channel}`);
   });
-  vi.stubGlobal('ipc', { invoke });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
 
   const app = render(<MatchmakerAgentsPanel />);
-  expect(await app.findByAltText('Saved profile screenshot')).toHaveAttribute('src', 'data:image/png;base64,dGVzdA==');
+  expect(invoke).not.toHaveBeenCalledWith('matchmaker:candidates:getScreenshot', { candidateId: candidate.id });
+  fireEvent.click(await app.findByRole('button', { name: 'View photos and source screenshot' }));
+  expect(await app.findByAltText('Original profile screenshot')).toHaveAttribute('src', 'data:image/png;base64,dGVzdA==');
+  expect(app.getByAltText('Profile photo 1')).toHaveAttribute('src', 'data:image/webp;base64,YQ==');
+  expect(app.getByAltText('Profile photo 2 (blurred by the site)')).toBeInTheDocument();
   expect(app.getByText('Read full captured profile')).toBeInTheDocument();
   // The profile appears twice by design: a clamped preview and the full transcript.
   expect(app.getAllByText(/Age: 28 years/)).toHaveLength(2);
   expect(app.getAllByText(/Location: Mississauga, Canada/)).toHaveLength(2);
   expect(app.getByRole('button', { name: 'Select to analyze' })).toBeInTheDocument();
+});
+
+it('imports selected source screenshots into the real candidate store', async () => {
+  const candidate = {
+    id: 'candidate-imported',
+    createdAt: '2026-12-24T00:00:00.000Z',
+    updatedAt: '2026-12-24T00:00:00.000Z',
+    originalProfile: 'Name: Example\nAge: 30',
+    source: { kind: 'shaadi', label: 'Shaadi.com screenshot import', reference: 'shaadi-profile.png' },
+    sourceScreenshotPath: 'config/matchmaker-candidate-screenshots/candidate-imported.png',
+    evidenceRevision: 1,
+    facts: [],
+    unansweredQuestions: [],
+    evidenceRevisions: [{ revision: 1, createdAt: '2026-12-24T00:00:00.000Z', facts: [], unansweredQuestions: [] }],
+    corrections: [],
+  };
+  const store = { ...emptyCandidateStore(), candidates: [candidate] };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma4:12b' };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return emptyCandidateStore();
+    if (channel === 'matchmaker:candidates:importScreenshots') return { store, imported: 1, skipped: 2, failures: [], cancelled: false };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+
+  const app = render(<MatchmakerAgentsPanel />);
+  const importButton = await app.findByRole('button', { name: 'Import profile screenshots' });
+  // The site comes from each file name, so no source needs choosing first.
+  expect(importButton).toBeEnabled();
+  fireEvent.click(importButton);
+
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importScreenshots', {}));
+  expect(await app.findByText('Screenshot import finished: 1 added, 2 already saved, 0 failed.')).toBeInTheDocument();
+  expect(app.getAllByText(/Age: 30/)).toHaveLength(2);
+  expect(app.getByRole('button', { name: 'View photos and source screenshot' })).toBeInTheDocument();
+});
+
+it('shows candidate names and fills in missing ones with Update names', async () => {
+  const base = {
+    createdAt: '2026-12-22T00:00:00.000Z',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+    source: { kind: 'shaadi', label: 'Shaadi.com profile screenshot' },
+    evidenceRevision: 1,
+    facts: [],
+    unansweredQuestions: [],
+    evidenceRevisions: [{ revision: 1, createdAt: '2026-12-22T00:00:00.000Z', facts: [], unansweredQuestions: [] }],
+    corrections: [],
+  };
+  const before = { ...emptyCandidateStore(), candidates: [{ ...base, id: 'c1', originalProfile: 'Name:\nExperience:...' }] };
+  const after = { ...emptyCandidateStore(), candidates: [{ ...before.candidates[0], displayName: 'Aayushi G' }] };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma4:12b' };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return before;
+    if (channel === 'matchmaker:candidates:updateNames') return { store: after, updated: 1, unresolved: 0 };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+
+  const app = render(<MatchmakerAgentsPanel />);
+  fireEvent.click(await app.findByRole('button', { name: 'Update names' }));
+
+  expect(await app.findByText('Aayushi G')).toBeInTheDocument();
+  expect(app.getByText('Names updated: 1 added, 0 could not be read.')).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:updateNames', null);
 });

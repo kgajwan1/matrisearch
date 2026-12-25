@@ -155,6 +155,25 @@ if (process.platform === 'darwin') {
   }
 }
 
+// Compile the Matchmaker OCR helper (Apple Vision) on macOS. Best-effort like
+// mic-monitor: without it, importing saved profile screenshots reports that
+// OCR is unavailable instead of failing the build.
+if (process.platform === 'darwin') {
+  const ocrSrc = path.join(here, 'native', 'matchmaker-ocr.swift');
+  const ocrOut = path.join(here, '.package', 'dist', 'matchmaker-ocr');
+  const ocrUpToDate = fs.existsSync(ocrOut) && fs.statSync(ocrOut).mtimeMs >= fs.statSync(ocrSrc).mtimeMs;
+  if (ocrUpToDate) {
+    console.log('✅ matchmaker-ocr helper up to date');
+  } else {
+    try {
+      execSync(`swiftc -O "${ocrSrc}" -o "${ocrOut}"`, { stdio: 'inherit' });
+      console.log('✅ matchmaker-ocr helper compiled');
+    } catch {
+      console.warn('⚠️  matchmaker-ocr helper not built (swiftc unavailable?) — screenshot import disabled');
+    }
+  }
+}
+
 // Bundle the standalone rowboat-server (spawned as a child with
 // ELECTRON_RUN_AS_NODE in child-server mode). node-pty stays external like
 // in the main bundle and ships from .package/node_modules.

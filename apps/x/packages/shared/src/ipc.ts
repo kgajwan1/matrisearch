@@ -1257,6 +1257,30 @@ export const ipcSchemas = {
     req: z.object({ tabId: z.string().min(1) }),
     res: z.object({ candidate: MatchmakerCandidateSchema, store: MatchmakerCandidateStoreSchema }),
   },
+  // Fills in missing card names, re-reading saved screenshots when the stored text has none.
+  'matchmaker:candidates:updateNames': {
+    req: z.null(),
+    res: z.object({ store: MatchmakerCandidateStoreSchema, updated: z.number().int().nonnegative(), unresolved: z.number().int().nonnegative() }),
+  },
+  'matchmaker:candidates:delete': {
+    req: z.object({ candidateId: z.string().min(1) }),
+    res: z.object({ store: MatchmakerCandidateStoreSchema }),
+  },
+  'matchmaker:candidates:getPhotos': {
+    req: z.object({ candidateId: z.string().min(1) }),
+    res: z.object({ photos: z.array(z.object({ dataUrl: z.string(), blurred: z.boolean() })) }),
+  },
+  'matchmaker:candidates:importScreenshots': {
+    // Fallback only: the file name's site prefix wins.
+    req: z.object({ source: z.enum(['jeevansathi', 'shaadi']).optional() }),
+    res: z.object({
+      store: MatchmakerCandidateStoreSchema,
+      imported: z.number().int().nonnegative(),
+      skipped: z.number().int().nonnegative(),
+      failures: z.array(z.object({ fileName: z.string(), error: z.string() })),
+      cancelled: z.boolean(),
+    }),
+  },
   'matchmaker:crawl:run': {
     req: z.object({ cap: z.number().int().min(1).max(50).default(25) }),
     res: z.object({
@@ -1275,6 +1299,10 @@ export const ipcSchemas = {
       skipped: z.number(),
       target: z.number(),
     }),
+    res: z.null(),
+  },
+  'matchmaker:candidates:importProgress': {
+    req: z.object({ completed: z.number().int().nonnegative(), total: z.number().int().nonnegative(), fileName: z.string() }),
     res: z.null(),
   },
   'matchmaker:crawl:stop': {

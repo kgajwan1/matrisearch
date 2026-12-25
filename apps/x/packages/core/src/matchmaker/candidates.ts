@@ -25,6 +25,10 @@ import { loadMatchmakerPreferenceState } from './preferences.js';
 
 const STORE_PATH = path.join(WorkDir, 'config', 'matchmaker-candidates.json');
 const SCREENSHOT_RELATIVE_DIR = path.join('config', 'matchmaker-candidate-screenshots');
+const PHOTO_RELATIVE_DIR = path.join('config', 'matchmaker-candidate-photos');
+const PHOTO_MIME = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' } as const;
+export type MatchmakerPhotoExtension = keyof typeof PHOTO_MIME;
+export interface MatchmakerCandidatePhotoInput { bytes: Uint8Array; extension: MatchmakerPhotoExtension; blurred: boolean }
 const EMPTY_STORE: MatchmakerCandidateStore = {
   schemaVersion: 1,
   candidates: [],
@@ -119,10 +123,29 @@ export function loadMatchmakerCandidateScreenshot(candidateId: string): Uint8Arr
   return new Uint8Array(fs.readFileSync(path.join(WorkDir, expectedPath)));
 }
 
+export function loadMatchmakerCandidatePhotos(candidateId: string): Array<{ bytes: Uint8Array; mimeType: string; blurred: boolean }> {
+  const candidate = findCandidate(readStore(), candidateId);
+  return (candidate.photoPaths ?? []).map((photoPath) => {
+    // Only files this module wrote (config/matchmaker-candidate-photos/<id>-N.ext).
+    const name = path.basename(photoPath);
+    const match = /^[0-9a-f-]+-\d+(-blur)?\.(webp|jpg|png)$/.exec(name);
+    if (!match || photoPath !== path.join(PHOTO_RELATIVE_DIR, name) || !name.startsWith(candidate.id)) {
+      throw new Error(`Candidate photo path is invalid: ${candidate.id}`);
+    }
+    return {
+      bytes: new Uint8Array(fs.readFileSync(path.join(WorkDir, photoPath))),
+      mimeType: PHOTO_MIME[match[2] as MatchmakerPhotoExtension],
+      blurred: Boolean(match[1]),
+    };
+  });
+}
+
 export function createMatchmakerCandidate(input: {
   originalProfile: string;
   source: MatchmakerCandidateSource;
+  displayName?: string;
   screenshot?: Uint8Array;
+  photos?: MatchmakerCandidatePhotoInput[];
   facts?: MatchmakerCandidateFact[];
   unansweredQuestions?: MatchmakerCandidateQuestion[];
 }): MatchmakerCandidate {
@@ -131,13 +154,19 @@ export function createMatchmakerCandidate(input: {
   const sourceScreenshotPath = input.screenshot
     ? path.join(SCREENSHOT_RELATIVE_DIR, `${id}.png`)
     : undefined;
+  // Blurred placeholders are marked in the file name so the flag survives
+  // without widening the candidate record.
+  const photoPaths = (input.photos ?? []).map((photo, index) =>
+    path.join(PHOTO_RELATIVE_DIR, `${id}-${index + 1}${photo.blurred ? '-blur' : ''}.${photo.extension}`));
   const candidate = MatchmakerCandidateSchema.parse({
     id,
     createdAt: now,
     updatedAt: now,
     originalProfile: input.originalProfile,
     source: MatchmakerCandidateSourceSchema.parse(input.source),
+    ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(sourceScreenshotPath ? { sourceScreenshotPath } : {}),
+    ...(photoPaths.length ? { photoPaths } : {}),
     evidenceRevision: 1,
     facts: (input.facts ?? []).map((fact) => MatchmakerCandidateFactSchema.parse(fact)),
     unansweredQuestions: (input.unansweredQuestions ?? []).map((question) => MatchmakerCandidateQuestionSchema.parse(question)),
@@ -153,11 +182,17 @@ export function createMatchmakerCandidate(input: {
   if (sourceScreenshotPath && input.screenshot) {
     writeCandidateScreenshot(path.join(WorkDir, sourceScreenshotPath), input.screenshot);
   }
+  (input.photos ?? []).forEach((photo, index) => {
+    const file = path.join(WorkDir, photoPaths[index]);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, photo.bytes);
+  });
   store.candidates.push(candidate);
   try {
     writeStore(store);
   } catch (error) {
     if (sourceScreenshotPath) fs.rmSync(path.join(WorkDir, sourceScreenshotPath), { force: true });
+    for (const photoPath of photoPaths) fs.rmSync(path.join(WorkDir, photoPath), { force: true });
     throw error;
   }
   return candidate;
@@ -185,6 +220,64 @@ export function saveMatchmakerCandidateEvidence(
     unansweredQuestions: structuredClone(candidate.unansweredQuestions),
     ...(candidate.analysis ? { analysis: structuredClone(candidate.analysis) } : {}),
   });
+  return writeStore(store);
+}
+
+// Name changes touch neither the original text nor the evidence history: facts
+// and findings quote the original text verbatim, so that must stay as saved.
+export function setMatchmakerCandidateDisplayName(candidateId: string, displayName: string): MatchmakerCandidateStore {
+  const store = readStore();
+  const candidate = findCandidate(store, candidateId);
+  if (candidate.displayName === displayName) return store;
+  candidate.displayName = displayName;
+  candidate.updatedAt = new Date().toISOString();
+  return writeStore(store);
+}
+
+// 2026-12-24: the user asked for a delete button (test entries and duplicate
+// captures piled up). Removes the candidate with everything that points at it:
+// its assessments, review decisions, feedback, screenshot and photo files. The
+// store is written first so a failed file delete never leaves a dangling record.
+export function deleteMatchmakerCandidate(candidateId: string): MatchmakerCandidateStore {
+  const store = readStore();
+  const candidate = findCandidate(store, candidateId);
+  store.candidates = store.candidates.filter((item) => item.id !== candidateId);
+  store.assessments = store.assessments.filter((item) => item.candidateId !== candidateId);
+  const removedDecisions = new Set(store.reviewDecisions.filter((item) => item.candidateId === candidateId).map((item) => item.id));
+  store.reviewDecisions = store.reviewDecisions.filter((item) => item.candidateId !== candidateId);
+  store.feedback = store.feedback.filter((item) => !removedDecisions.has(item.reviewDecisionId));
+  const written = writeStore(store);
+  const files = [candidate.sourceScreenshotPath, ...(candidate.photoPaths ?? [])].filter((item): item is string => Boolean(item));
+  for (const relative of files) {
+    // Only ever delete inside the two Matchmaker folders, whatever the record says.
+    const full = path.resolve(WorkDir, relative);
+    const allowed = [SCREENSHOT_RELATIVE_DIR, PHOTO_RELATIVE_DIR].some((dir) => full.startsWith(path.resolve(WorkDir, dir) + path.sep));
+    if (allowed) fs.rmSync(full, { force: true });
+  }
+  return written;
+}
+
+// 2026-12-24: older candidates were transcribed by Gemma, which sometimes
+// invented the profile (wrong names, other people's details). This swaps in text
+// read from the saved screenshot. Facts and findings quote the old text, so the
+// candidate gets a new, empty evidence revision (the history stays as an audit
+// trail) and must be analysed again.
+export function replaceMatchmakerCandidateProfile(
+  candidateId: string,
+  input: { profileText: string; displayName?: string },
+): MatchmakerCandidateStore {
+  const store = readStore();
+  const candidate = findCandidate(store, candidateId);
+  if (!input.profileText.trim()) throw new Error('Replacement profile text is empty');
+  const now = new Date().toISOString();
+  candidate.originalProfile = input.profileText;
+  if (input.displayName) candidate.displayName = input.displayName;
+  candidate.facts = [];
+  candidate.unansweredQuestions = [];
+  candidate.analysis = undefined;
+  candidate.evidenceRevision += 1;
+  candidate.updatedAt = now;
+  candidate.evidenceRevisions.push({ revision: candidate.evidenceRevision, createdAt: now, facts: [], unansweredQuestions: [] });
   return writeStore(store);
 }
 

@@ -11,6 +11,8 @@ import type {
   DisplayMediaRequest,
   HttpAuthRequest,
 } from '@x/shared/dist/browser-control.js';
+import { matchmakerCanonicalProfileUrl, matchmakerProfileId } from '@x/shared/dist/matchmaker.js';
+import { pickMatchmakerPhotos } from '@x/shared/dist/matchmaker-photos.js';
 import { MatchmakerSkipLink, captureMatchmakerProfileScreenshot, runMatchmakerCrawl } from '@x/shared/dist/matchmaker-browser.js';
 import { normalizeNavigationTarget } from './navigation.js';
 import { buildBrowserContextMenu } from './context-menu.js';
@@ -1280,6 +1282,62 @@ export class BrowserViewManager extends EventEmitter {
     );
   }
 
+  // 2026-12-24: the person's photos, fetched from the page's own image URLs
+  // (sharper than cropping the screenshot). The gallery loads each photo when you
+  // step to it, so click through "N of M" first. Best-effort: a profile without a
+  // gallery, or an image that fails to download, just yields fewer photos.
+  async collectMatchmakerPhotos(tabId: string): Promise<Array<{ bytes: Uint8Array; extension: 'webp' | 'jpg' | 'png'; blurred: boolean }>> {
+    const tab = this.tabs.get(tabId);
+    if (!tab) return [];
+    const wc = tab.view.webContents;
+    const profileId = matchmakerProfileId(wc.getURL());
+    if (!profileId) return [];
+    try {
+      const urls = await wc.executeJavaScript(`(async () => {
+        const id = ${JSON.stringify(profileId)};
+        const found = [];
+        const grab = () => {
+          document.querySelectorAll('img').forEach((img) => { if (img.currentSrc.includes(id)) found.push(img.currentSrc); });
+          document.querySelectorAll('*').forEach((el) => {
+            const m = /url\\("([^"]+)"\\)/.exec(getComputedStyle(el).backgroundImage);
+            if (m && m[1].includes(id)) found.push(m[1]);
+          });
+        };
+        grab();
+        const label = Array.from(document.querySelectorAll('nav[type="profile"] div')).map((d) => d.textContent.trim()).find((t) => /^\\d+ of \\d+$/.test(t));
+        const total = Number(/of (\\d+)/.exec(label ?? '')?.[1] ?? 1);
+        const next = document.querySelector('nav[type="profile"] button[icon="next"]');
+        for (let i = 1; i < Math.min(total, 12) && next; i++) {
+          next.click();
+          await new Promise((r) => setTimeout(r, 800));
+          grab();
+        }
+        return found;
+      })()`) as string[];
+      const picked = pickMatchmakerPhotos(urls, profileId);
+      console.log(`[Matchmaker] ${profileId}: page exposed ${urls.length} image urls, ${picked.length} photos picked`);
+      const photos: Array<{ bytes: Uint8Array; extension: 'webp' | 'jpg' | 'png'; blurred: boolean }> = [];
+      for (const photo of picked) {
+        try {
+          const response = await wc.session.fetch(photo.url);
+          if (!response.ok) {
+            console.warn('[Matchmaker] profile photo request failed:', response.status, photo.url);
+            continue;
+          }
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) continue;
+          photos.push({ bytes, extension: photo.extension, blurred: photo.blurred });
+        } catch (error) {
+          console.warn('[Matchmaker] could not download a profile photo:', photo.url, error);
+        }
+      }
+      return photos;
+    } catch (error) {
+      console.warn('[Matchmaker] could not collect profile photos:', error);
+      return [];
+    }
+  }
+
   // 2026-12-24: whole-profile capture (user request). Scroll top to bottom so
   // lazy sections and images load, then ask Chromium for a beyond-viewport
   // screenshot. Falls back to the visible area if the debugger is unavailable
@@ -1351,24 +1409,32 @@ export class BrowserViewManager extends EventEmitter {
 
   // 2026-12-24: screenshots go to ~/Downloads/Matchmaker (user's request), one
   // PNG per profile; an existing file means the profile is already saved.
-  async runMatchmakerCrawl(cap: number) {
+  // 2026-12-24: `onSaved` lets the caller also put each captured profile into the
+  // candidate store as the run goes (the files in Downloads are written first and
+  // stay either way). A failure there is the caller's to handle and never stops
+  // the run.
+  async runMatchmakerCrawl(
+    cap: number,
+    onSaved?: (profile: { url: string; image: Uint8Array; photos: Array<{ bytes: Uint8Array; extension: 'webp' | 'jpg' | 'png'; blurred: boolean }> }) => Promise<void>,
+  ) {
     const tab = this.getActiveTab();
     if (!tab) throw new Error('Open a results page in the browser first.');
     if (this.crawling) throw new Error('A capture run is already in progress.');
     const wc = tab.view.webContents;
     const folder = path.join(app.getPath('downloads'), 'Matchmaker');
     fs.mkdirSync(folder, { recursive: true });
-    // Tracking params (evt_ref, pg_searchresults_id...) differ per link to the
-    // same person, so a profile is identified by its profileid when it has one.
-    const canonical = (raw: string) => {
-      const u = new URL(raw);
-      const id = u.searchParams.get('profileid') ?? u.searchParams.get('profile_id');
-      return id ? `${u.origin}${u.pathname}?profileid=${id}` : raw;
-    };
-    const fileFor = (url: string) => {
+    const canonical = matchmakerCanonicalProfileUrl;
+    // 2026-12-24: files are `<site>-<profileid>.png` plus a `.json` sidecar with
+    // the profile URL, so the importer can tell the platform and link back to the
+    // profile. The old hash-only names are still honoured for dedupe.
+    const siteOf = (url: string) => {
       const host = new URL(url).hostname.split('.');
-      return path.join(folder, `${host[host.length - 2]}-${createHash('sha256').update(canonical(url)).digest('hex').slice(0, 12)}.png`);
+      return host[host.length - 2];
     };
+    const baseName = (url: string) => `${siteOf(url)}-${matchmakerProfileId(url) ?? createHash('sha256').update(canonical(url)).digest('hex').slice(0, 12)}`;
+    const legacyName = (url: string) => `${siteOf(url)}-${createHash('sha256').update(canonical(url)).digest('hex').slice(0, 12)}`;
+    const fileFor = (url: string) => path.join(folder, `${baseName(url)}.png`);
+    const alreadySaved = (url: string) => fs.existsSync(fileFor(url)) || fs.existsSync(path.join(folder, `${legacyName(url)}.png`));
     const isShaadi = /(^|\.)shaadi\.com$/.test(new URL(wc.getURL()).hostname);
     const profileLinksJs = `Array.from(document.querySelectorAll('a[href]')).map((a) => a.href)`;
     const collectCurrentPage = async () => (await wc.executeJavaScript(profileLinksJs) as string[]).map(canonical);
@@ -1382,7 +1448,7 @@ export class BrowserViewManager extends EventEmitter {
         'https://my.shaadi.com/search/partner?loc=top-nav',
       ];
       const found = new Set<string>();
-      const unsaved = () => Array.from(found).filter((u) => !fs.existsSync(fileFor(u))).length;
+      const unsaved = () => Array.from(found).filter((u) => !alreadySaved(u)).length;
       const listIds = async () => (await wc.executeJavaScript(profileLinksJs) as string[])
         .filter((h) => { try { const u = new URL(h); return u.pathname === '/profile' && u.searchParams.has('profileid') && u.searchParams.get('profileid') !== 'undefined'; } catch { return false; } })
         .map(canonical);
@@ -1412,6 +1478,7 @@ export class BrowserViewManager extends EventEmitter {
       }
       return Array.from(found);
     };
+    let lastPhotos: Array<{ bytes: Uint8Array; extension: 'webp' | 'jpg' | 'png'; blurred: boolean }> = [];
     this.crawling = true;
     this.crawlCancelled = false;
     try {
@@ -1446,14 +1513,34 @@ export class BrowserViewManager extends EventEmitter {
             if (error instanceof Error && error.message.includes('not fully loaded')) throw new MatchmakerSkipLink(error.message);
             throw error;
           });
+          // Photos after the screenshot: stepping the gallery changes what is on screen.
+          lastPhotos = canonical(captured.url) === canonical(link) ? await this.collectMatchmakerPhotos(tab.id) : [];
           // 2026-12-24: free accounts get redirected to a "daily recommendations"
           // viewer showing someone else; never save that under this link.
           return canonical(captured.url) === canonical(link) ? captured : null;
         },
-        alreadySaved: (url) => fs.existsSync(fileFor(url)),
+        alreadySaved,
         save: async (url, image) => {
           const file = fileFor(url);
           fs.writeFileSync(file, image);
+          // Photos live in a subfolder so the PNG picker only offers screenshots.
+          const photoNames: string[] = [];
+          if (lastPhotos.length) fs.mkdirSync(path.join(folder, 'photos'), { recursive: true });
+          lastPhotos.forEach((photo, index) => {
+            const name = path.join('photos', `${baseName(url)}-${index + 1}${photo.blurred ? '-blur' : ''}.${photo.extension}`);
+            fs.writeFileSync(path.join(folder, name), photo.bytes);
+            photoNames.push(name);
+          });
+          const savedPhotos = lastPhotos;
+          lastPhotos = [];
+          fs.writeFileSync(file.replace(/\.png$/, '.json'), JSON.stringify({
+            url: canonical(url),
+            profileId: matchmakerProfileId(url),
+            site: siteOf(url),
+            capturedAt: new Date().toISOString(),
+            photos: photoNames,
+          }, null, 2));
+          if (onSaved) await onSaved({ url: canonical(url), image, photos: savedPhotos });
           return file;
         },
         // Human-paced: 4-9s between profiles.

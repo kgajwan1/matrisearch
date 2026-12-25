@@ -29,25 +29,47 @@ function isMatchmakerIntakeSource(value: string): value is MatchmakerIntakeSourc
 
 function CandidateScreenshotPreview({ candidate }: { candidate: MatchmakerCandidate }) {
   const [dataUrl, setDataUrl] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<Array<{ dataUrl: string; blurred: boolean }>>([]);
   const [screenshotError, setScreenshotError] = useState('');
+  const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
-    if (!candidate.sourceScreenshotPath) return;
-    let active = true;
-    void window.ipc.invoke('matchmaker:candidates:getScreenshot', { candidateId: candidate.id })
-      .then((result) => {
-        if (active) setDataUrl(result.dataUrl);
-      })
-      .catch((error) => {
-        if (active) setScreenshotError(errorMessage(error));
-      });
-    return () => { active = false; };
-  }, [candidate.id, candidate.sourceScreenshotPath]);
-
-  if (!candidate.sourceScreenshotPath) return null;
-  if (screenshotError) return <p role="alert" className="text-xs text-destructive">Could not load saved screenshot: {screenshotError}</p>;
-  if (!dataUrl) return <div aria-label="Loading saved screenshot" className="h-20 w-16 shrink-0 animate-pulse rounded-xs bg-muted" />;
-  return <img src={dataUrl} alt="Saved profile screenshot" loading="lazy" className="h-20 w-16 shrink-0 rounded-xs object-cover" />;
+  if (!candidate.sourceScreenshotPath && !candidate.photoPaths?.length) return null;
+  if (screenshotError) return <p role="alert" className="text-xs text-destructive">Could not load saved images: {screenshotError}</p>;
+  async function toggleImages() {
+    if (!expanded && !dataUrl) {
+      try {
+        // Loaded on demand: a full-page screenshot is several MB.
+        const [shot, gallery] = await Promise.all([
+          candidate.sourceScreenshotPath
+            ? window.ipc.invoke('matchmaker:candidates:getScreenshot', { candidateId: candidate.id })
+            : Promise.resolve({ dataUrl: null }),
+          candidate.photoPaths?.length
+            ? window.ipc.invoke('matchmaker:candidates:getPhotos', { candidateId: candidate.id })
+            : Promise.resolve({ photos: [] }),
+        ]);
+        setDataUrl(shot.dataUrl);
+        setPhotos(gallery.photos);
+      } catch (error) {
+        setScreenshotError(errorMessage(error));
+      }
+    }
+    setExpanded((visible) => !visible);
+  }
+  return <div className="w-full space-y-2">
+    <Button variant="outline" size="sm" aria-expanded={expanded} onClick={() => void toggleImages()}>
+      {expanded ? 'Hide photos and source screenshot' : 'View photos and source screenshot'}
+    </Button>
+    {expanded && photos.length > 0 && <div className="space-y-1">
+      <div className="flex gap-2 overflow-x-auto">
+        {photos.map((photo, index) => <img key={index} src={photo.dataUrl} alt={`Profile photo ${index + 1}${photo.blurred ? ' (blurred by the site)' : ''}`} className="h-40 shrink-0 rounded-xs object-cover" />)}
+      </div>
+      {photos.every((photo) => photo.blurred) && <p className="text-xs text-muted-foreground">The site showed these photos blurred for your account.</p>}
+    </div>}
+    {expanded && (dataUrl
+      // Full-page screenshots are tall; scroll inside a box instead of shrinking to a sliver.
+      ? <div className="max-h-96 overflow-y-auto rounded-xs border border-border"><img src={dataUrl} alt="Original profile screenshot" className="block w-full" /></div>
+      : candidate.sourceScreenshotPath ? <div aria-label="Loading saved screenshot" className="h-20 w-16 animate-pulse rounded-xs bg-muted" /> : null)}
+  </div>;
 }
 
 function errorMessage(error: unknown): string {
@@ -88,6 +110,11 @@ export function MatchmakerAgentsPanel() {
   const [selectedCandidate, setSelectedCandidate] = useState<MatchmakerCandidate | null>(null);
   const [candidateError, setCandidateError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [namesSummary, setNamesSummary] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [importProgress, setImportProgress] = useState<{ completed: number; total: number; fileName: string } | null>(null);
+  const [importSummary, setImportSummary] = useState<{ imported: number; skipped: number; failures: Array<{ fileName: string; error: string }> } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -115,6 +142,8 @@ export function MatchmakerAgentsPanel() {
     })();
     return () => { active = false; };
   }, []);
+
+  useEffect(() => window.ipc.on('matchmaker:candidates:importProgress', setImportProgress), []);
 
   async function refreshModelStatus() {
     setCandidateError('');
@@ -226,6 +255,7 @@ export function MatchmakerAgentsPanel() {
           ? { ...current, candidates: [...current.candidates, candidate] }
           : { schemaVersion: 1, candidates: [candidate], assessments: [], reviewDecisions: [], feedback: [] });
       }
+
       const result = await window.ipc.invoke('matchmaker:candidates:analyze', { candidateId });
       setSelectedCandidate(result.candidate);
       setCandidateStore(result.store);
@@ -236,13 +266,66 @@ export function MatchmakerAgentsPanel() {
     }
   }
 
+  // Two clicks: deleting also removes the saved screenshot, photos and any review records.
+  async function deleteCandidate(candidateId: string) {
+    setCandidateError('');
+    setBusy(true);
+    try {
+      const result = await window.ipc.invoke('matchmaker:candidates:delete', { candidateId });
+      setCandidateStore(result.store);
+      setConfirmDeleteId(null);
+      if (selectedCandidateId === candidateId) {
+        setSelectedCandidateId(null);
+        setSelectedCandidate(null);
+      }
+    } catch (error) {
+      setCandidateError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateNames() {
+    setCandidateError('');
+    setNamesSummary('');
+    setImporting(true);
+    try {
+      const result = await window.ipc.invoke('matchmaker:candidates:updateNames', null);
+      setCandidateStore(result.store);
+      setNamesSummary(`Names updated: ${result.updated} added, ${result.unresolved} could not be read.`);
+    } catch (error) {
+      setCandidateError(errorMessage(error));
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function importScreenshots() {
+    setCandidateError('');
+    setImportSummary(null);
+    setImportProgress(null);
+    setImporting(true);
+    try {
+      const result = await window.ipc.invoke('matchmaker:candidates:importScreenshots', candidateSource === 'manual' ? {} : { source: candidateSource });
+      setCandidateStore(result.store);
+      setSelectedCandidateId(null);
+      setSelectedCandidate(null);
+      if (!result.cancelled) setImportSummary({ imported: result.imported, skipped: result.skipped, failures: result.failures });
+    } catch (error) {
+      setCandidateError(errorMessage(error));
+    } finally {
+      setImporting(false);
+      setImportProgress(null);
+    }
+  }
+
   const currentPreferences = preferences?.approvedVersions.at(-1);
   const criteriaChanged = currentPreferences !== undefined
     && JSON.stringify(criteriaDraft) !== JSON.stringify(currentPreferences.criteria);
   const pendingProposals = preferences?.proposals.filter((proposal) => proposal.status === 'proposed') ?? [];
 
   return (
-    <Page title="Matchmaker agents" description="Local interpretation with Gemma. Preference changes require your approval; compatibility scores are not generated by an agent." width="narrow">
+    <Page title="Matchmaker" description="Your saved profiles and source evidence. Local Gemma can extract facts; ranking is intentionally not connected yet." width="narrow">
       <div className="space-y-5">
 
         <Card size="md" tone={model?.ready ? 'success' : 'warning'} className="space-y-3">
@@ -381,6 +464,19 @@ export function MatchmakerAgentsPanel() {
               setSelectedCandidate(null);
             }}
           />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" disabled={busy || importing} onClick={() => void importScreenshots()}>
+              {importing ? 'Importing screenshots…' : 'Import profile screenshots'}
+            </Button>
+            <Button variant="outline" disabled={busy || importing} onClick={() => void updateNames()}>Update names</Button>
+            <span className="text-xs text-muted-foreground">Choose multiple PNGs; the picker opens in Downloads/Matchmaker. Text is read on this device with OCR, and the site is taken from each file name.</span>
+          </div>
+          {namesSummary && <p role="status" className="text-sm">{namesSummary}</p>}
+          {importProgress && <p role="status" className="text-sm text-muted-foreground">Importing {importProgress.completed} of {importProgress.total}: {importProgress.fileName}</p>}
+          {importSummary && <div role="status" className="space-y-1 text-sm">
+            <p>Screenshot import finished: {importSummary.imported} added, {importSummary.skipped} already saved, {importSummary.failures.length} failed.</p>
+            {importSummary.failures.length > 0 && <ul className="list-disc pl-5 text-destructive">{importSummary.failures.map((failure) => <li key={failure.fileName}>{failure.fileName}: {failure.error}</li>)}</ul>}
+          </div>}
           <Textarea
             aria-label="Candidate profile"
             rows={5}
@@ -405,6 +501,7 @@ export function MatchmakerAgentsPanel() {
               <Card key={candidate.id} size="sm" className="flex flex-wrap items-start gap-3">
                 <CandidateScreenshotPreview candidate={candidate} />
                 <div className="min-w-0 flex-1 space-y-1">
+                  {candidate.displayName && <p className="text-base font-medium">{candidate.displayName}</p>}
                   <p className="line-clamp-3 whitespace-pre-line text-sm">{candidate.originalProfile}</p>
                   <details className="text-xs">
                     <summary className="cursor-pointer text-muted-foreground">Read full captured profile</summary>
@@ -423,6 +520,14 @@ export function MatchmakerAgentsPanel() {
                   setCandidateSourceReference(candidate.source.reference ?? '');
                   setSelectedCandidate(candidate);
                 }}>{candidate.analysis ? 'Select to review' : 'Select to analyze'}</Button>
+                {confirmDeleteId === candidate.id ? (
+                  <>
+                    <Button variant="destructive" size="sm" disabled={busy} onClick={() => void deleteCandidate(candidate.id)}>Confirm delete</Button>
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmDeleteId(null)}>Cancel</Button>
+                  </>
+                ) : (
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmDeleteId(candidate.id)}>Delete</Button>
+                )}
               </Card>
             ))}
           </div>}
