@@ -198,9 +198,14 @@ export async function runMatchmakerPreferenceAnalyst(request: string, editableCr
   return { suggestion, proposal, state: nextState };
 }
 
-function requireEvidenceExcerpt(profile: string, excerpt: string): void {
-  if (!profile.includes(excerpt)) {
-    throw new Error('Candidate Analyst returned an excerpt that does not exactly match the supplied profile; no evidence was saved.');
+function resolveEvidenceExcerpt(profile: string, excerpt: string): string | undefined {
+  const quote = excerpt.trim();
+  if (quote && profile.includes(quote)) return quote;
+  // OCR line breaks (2026-12-26): tolerate whitespace changes but save the original quote.
+  if (quote) {
+    const pattern = quote.split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+    const match = profile.match(new RegExp(pattern));
+    if (match) return match[0];
   }
 }
 
@@ -220,7 +225,7 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
     system: [
       'You are the Candidate Analyst. Extract only claims supported by the supplied candidate profile.',
       'Always extract explicit profile attributes even when there are no approved criteria; criteria only determine findings.',
-      'Every fact and finding must cite an exact, verbatim source excerpt. Never infer an answer from silence.',
+      'Cite short, contiguous quotes copied exactly from the profile, without paraphrasing or ellipses. Omit facts without a quote. Never infer an answer from silence.',
       'For each approved criterion, report alignment, possible friction, contradiction, or unknown.',
       'Use contradiction only when the cited evidence clearly contradicts the criterion. Possible friction is not a confirmed contradiction. Missing or ambiguous evidence is unknown.',
       'Do not calculate or suggest a compatibility score. Do not use information outside the profile.',
@@ -228,9 +233,32 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
     prompt: JSON.stringify({ profile: candidate.originalProfile, approvedCriteria: active.criteria }),
     schema: CandidateAnalysisOutputSchema,
   });
+  const { facts, findings, unansweredQuestions, skippedEvidenceCount } = groundCandidateEvidence(candidate.originalProfile, active.criteria.map((criterion) => criterion.id), result);
+  if (skippedEvidenceCount > 0 && facts.length === 0 && !findings.some((finding) => finding.evidenceExcerpts.length > 0)) {
+    throw new Error('Candidate Analyst could not verify any quotes against the saved profile. Prior evidence was not changed. Review the captured text and retry.');
+  }
+  const analysis = MatchmakerCandidateAnalysisSchema.parse({
+    preferenceVersionId: active.id,
+    findings,
+    ...(skippedEvidenceCount > 0 && { skippedEvidenceCount }),
+  });
+  const nextStore = candidatesStore.saveMatchmakerCandidateEvidence(candidate.id, { facts, unansweredQuestions, analysis });
+  const updatedCandidate = nextStore.candidates.find((item) => item.id === candidate.id);
+  if (!updatedCandidate) throw new Error(`Candidate disappeared after analysis: ${candidate.id}`);
+  return { candidate: MatchmakerCandidateSchema.parse(updatedCandidate), analysis, store: nextStore };
+}
 
-  const criterionIds = new Set(active.criteria.map((criterion) => criterion.id));
-  for (const fact of result.facts) requireEvidenceExcerpt(candidate.originalProfile, fact.sourceExcerpt);
+function groundCandidateEvidence(profile: string, approvedCriterionIds: string[], result: z.infer<typeof CandidateAnalysisOutputSchema>) {
+  const criterionIds = new Set(approvedCriterionIds);
+  let skippedEvidenceCount = 0;
+  const facts = result.facts.flatMap((fact) => {
+    const sourceExcerpt = resolveEvidenceExcerpt(profile, fact.sourceExcerpt);
+    if (sourceExcerpt === undefined) {
+      skippedEvidenceCount++;
+      return [];
+    }
+    return [MatchmakerCandidateFactSchema.parse({ ...fact, id: randomUUID(), sourceExcerpt })];
+  });
   // 2026-12-24: the local model sometimes returns a finding for a criterion that
   // does not exist (e.g. "N/A") or skips one. Failing the whole analysis threw
   // away good facts, so unmatched findings are discarded and any criterion left
@@ -239,25 +267,22 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
   const findings: MatchmakerCandidateFinding[] = [];
   for (const finding of result.findings) {
     if (!criterionIds.has(finding.criterionId) || findings.some((kept) => kept.criterionId === finding.criterionId)) continue;
-    for (const excerpt of finding.evidenceExcerpts) requireEvidenceExcerpt(candidate.originalProfile, excerpt);
-    if (finding.status !== 'unknown' && finding.evidenceExcerpts.length === 0) {
-      throw new Error('Candidate Analyst returned a finding without cited evidence.');
+    const evidenceExcerpts = finding.evidenceExcerpts.map((excerpt) => resolveEvidenceExcerpt(profile, excerpt));
+    if (evidenceExcerpts.some((excerpt) => excerpt === undefined) || (finding.status !== 'unknown' && evidenceExcerpts.length === 0)) {
+      skippedEvidenceCount++;
+      findings.push({ criterionId: finding.criterionId, status: 'unknown', explanation: 'The analyst did not provide verifiable evidence for this criterion.', evidenceExcerpts: [] });
+      continue;
     }
-    findings.push(finding);
+    findings.push({ ...finding, evidenceExcerpts: evidenceExcerpts.filter((excerpt) => excerpt !== undefined) });
   }
-  for (const criterion of active.criteria) {
-    if (!findings.some((finding) => finding.criterionId === criterion.id)) {
-      findings.push({ criterionId: criterion.id, status: 'unknown', explanation: 'The analyst returned no usable finding for this criterion.', evidenceExcerpts: [] });
+  for (const criterionId of criterionIds) {
+    if (!findings.some((finding) => finding.criterionId === criterionId)) {
+      findings.push({ criterionId, status: 'unknown', explanation: 'The analyst returned no usable finding for this criterion.', evidenceExcerpts: [] });
     }
   }
 
-  const facts = result.facts.map((fact) => MatchmakerCandidateFactSchema.parse({ id: randomUUID(), ...fact }));
   const unansweredQuestions = result.unansweredQuestions.map((question) => MatchmakerCandidateQuestionSchema.parse({ id: randomUUID(), question }));
-  const analysis = MatchmakerCandidateAnalysisSchema.parse({ preferenceVersionId: active.id, findings });
-  const nextStore = candidatesStore.saveMatchmakerCandidateEvidence(candidate.id, { facts, unansweredQuestions, analysis });
-  const updatedCandidate = nextStore.candidates.find((item) => item.id === candidate.id);
-  if (!updatedCandidate) throw new Error(`Candidate disappeared after analysis: ${candidate.id}`);
-  return { candidate: MatchmakerCandidateSchema.parse(updatedCandidate), analysis, store: nextStore };
+  return { facts, findings, unansweredQuestions, skippedEvidenceCount };
 }
 
 // 2026-12-24: profile text now comes from on-device OCR (done by the caller),

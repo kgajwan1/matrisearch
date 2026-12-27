@@ -78,6 +78,7 @@ export const MatchmakerCandidateFindingSchema = z.object({
 export const MatchmakerCandidateAnalysisSchema = z.object({
   preferenceVersionId: z.string().min(1),
   findings: z.array(MatchmakerCandidateFindingSchema),
+  skippedEvidenceCount: z.number().int().positive().optional(),
 });
 
 export const MatchmakerCandidateCorrectionSchema = z.object({

@@ -178,8 +178,66 @@ describe('Matchmaker agents', () => {
       unansweredQuestions: [],
       findings: [],
     };
-    await expect(agents.runMatchmakerCandidateAnalyst(candidate.id)).rejects.toThrow(/does not exactly match/);
+    await expect(agents.runMatchmakerCandidateAnalyst(candidate.id)).rejects.toThrow(/could not verify any quotes/);
+    expect(mocks.generateObjectSafe).toHaveBeenCalledTimes(2);
     expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(2);
+  });
+
+  it('saves verbatim facts and findings when Gemma collapses OCR whitespace', async () => {
+    const preferences = await import('./preferences.js');
+    const proposal = preferences.proposeMatchmakerPreferences('preferences-0', [
+      { id: 'nearby', label: 'Lives in Seattle', kind: 'weighted', weight: 2 },
+    ]).proposals[0];
+    preferences.approveMatchmakerPreferenceProposal(proposal.id);
+    const candidates = await import('./candidates.js');
+    const originalExcerpt = 'Location:\r\n  Seattle (WA).';
+    const candidate = candidates.createMatchmakerCandidate({
+      originalProfile: `About me\n${originalExcerpt}`,
+      source: { kind: 'manual', label: 'User entry' },
+    });
+    mocks.generated = {
+      facts: [{ label: 'Location', value: 'Seattle', sourceExcerpt: ' Location: Seattle (WA). ' }],
+      unansweredQuestions: [],
+      findings: [{ criterionId: 'nearby', status: 'alignment', explanation: 'Lives in Seattle.', evidenceExcerpts: ['Location: Seattle (WA).'] }],
+    };
+    const agents = await loadAgents();
+
+    await agents.runMatchmakerCandidateAnalyst(candidate.id);
+
+    const saved = candidates.loadMatchmakerCandidateStore().candidates[0];
+    expect(saved.facts[0].sourceExcerpt).toBe(originalExcerpt);
+    expect(saved.analysis?.findings[0].evidenceExcerpts).toEqual([originalExcerpt]);
+    expect(mocks.generateObjectSafe).toHaveBeenCalledOnce();
+  });
+
+  it('keeps verifiable evidence and marks a finding with a bad quote unknown without retrying', async () => {
+    const preferences = await import('./preferences.js');
+    const proposal = preferences.proposeMatchmakerPreferences('preferences-0', [
+      { id: 'smoker', label: 'Does not smoke', kind: 'deal-breaker' },
+    ]).proposals[0];
+    preferences.approveMatchmakerPreferenceProposal(proposal.id);
+    const candidates = await import('./candidates.js');
+    const candidate = candidates.createMatchmakerCandidate({
+      originalProfile: 'Based in Seattle.',
+      source: { kind: 'manual', label: 'User entry' },
+    });
+    mocks.generated = {
+      facts: [
+        { label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' },
+        { label: 'Smoking', value: 'Smokes', sourceExcerpt: 'I smoke.' },
+      ],
+      unansweredQuestions: [],
+      findings: [{ criterionId: 'smoker', status: 'contradiction', explanation: 'They smoke.', evidenceExcerpts: ['Based in Seattle', 'I smoke.'] }],
+    };
+    const agents = await loadAgents();
+
+    const result = await agents.runMatchmakerCandidateAnalyst(candidate.id);
+
+    expect(mocks.generateObjectSafe).toHaveBeenCalledOnce();
+    expect(result.candidate.evidenceRevision).toBe(2);
+    const saved = candidates.loadMatchmakerCandidateStore().candidates[0];
+    expect(saved.facts).toEqual([expect.objectContaining({ value: 'Seattle', sourceExcerpt: 'Based in Seattle' })]);
+    expect(saved.analysis).toMatchObject({ skippedEvidenceCount: 2, findings: [{ criterionId: 'smoker', status: 'unknown', evidenceExcerpts: [] }] });
   });
 
   it('persists an imported profile screenshot with its OCR text and source', async () => {
@@ -364,7 +422,7 @@ describe('Matchmaker agents', () => {
     const result = await agents.runMatchmakerCandidateAnalyst(candidate.id);
     expect(result.analysis.findings[0]).toMatchObject({ status: 'contradiction', evidenceExcerpts: ['I smoke.'] });
     mocks.generated = { facts: [], unansweredQuestions: [], findings: [{ criterionId: 'smoker', status: 'contradiction', explanation: 'Unsupported.', evidenceExcerpts: [] }] };
-    await expect(agents.runMatchmakerCandidateAnalyst(candidate.id)).rejects.toThrow(/without cited evidence/);
+    await expect(agents.runMatchmakerCandidateAnalyst(candidate.id)).rejects.toThrow(/could not verify any quotes/);
     expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(result.candidate.evidenceRevision);
   });
 

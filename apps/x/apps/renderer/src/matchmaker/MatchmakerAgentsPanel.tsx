@@ -824,6 +824,9 @@ function CandidateAnalysis({ candidate, currentPreferenceVersionId, correctionDr
         {currentPreferenceVersionId && candidate.analysis.preferenceVersionId !== currentPreferenceVersionId ? ' · unchanged criteria can reuse these findings; changed criteria need reanalysis' : ''}
       </p>}
       {!candidate.analysis && <p className="text-sm text-muted-foreground">No completed analysis for this evidence revision. Retry analysis when Ollama is available.</p>}
+      {candidate.analysis?.skippedEvidenceCount !== undefined && <p role="status" className="text-sm text-muted-foreground">
+        Some facts or findings were not used because their quotes could not be verified against the saved profile. Criteria without verified quotes are marked unknown.
+      </p>}
       {candidate.analysis?.findings.map((finding) => (
         <div key={finding.criterionId} className="space-y-1 border-t border-border pt-2">
           <p className="text-sm font-medium">{finding.status.replace('-', ' ')} · {finding.criterionId}</p>

@@ -399,7 +399,7 @@ it.each([
     evidenceRevision: 2,
     facts: [{ id: 'fact-one', label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' }],
     evidenceRevisions: [],
-    analysis: { preferenceVersionId: 'preferences-0', findings: [] },
+    analysis: { preferenceVersionId: 'preferences-0', findings: [], skippedEvidenceCount: 1 },
     unansweredQuestions: [{ id: 'question-one', question: 'Would they relocate?' }],
   };
   const store = { schemaVersion: 1, candidates: [], assessments: [], reviewDecisions: [], feedback: [] };
@@ -438,6 +438,7 @@ it.each([
 
   fireEvent.click(app.getByRole('button', { name: 'Analyze candidate' }));
   await waitFor(() => expect(app.getByText('Would they relocate?')).toBeInTheDocument());
+  expect(app.getByRole('status')).toHaveTextContent('their quotes could not be verified');
   expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:analyze', { candidateId: candidate.id });
 });
 
