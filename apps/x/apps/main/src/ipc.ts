@@ -1788,7 +1788,7 @@ export function setupIpcHandlers() {
       return matchmakerPreferences.proposeMatchmakerPreferences(args.baseVersionId, args.criteria, args.rationale);
     },
     'matchmaker:preferences:propose': async (_event, args) => {
-      const result = await matchmakerAgents.runMatchmakerPreferenceAnalyst(args.request);
+      const result = await matchmakerAgents.runMatchmakerPreferenceAnalyst(args.request, args.editableCriterionIds);
       return { ...result, proposal: result.proposal ?? null };
     },
     'matchmaker:preferences:resolve': async (_event, args) => {

@@ -1234,7 +1234,7 @@ export const ipcSchemas = {
     res: MatchmakerPreferenceStateSchema,
   },
   'matchmaker:preferences:propose': {
-    req: z.object({ request: z.string().min(1) }),
+    req: z.object({ request: z.string().min(1), editableCriterionIds: z.array(z.string().min(1)).optional() }),
     res: z.object({
       suggestion: MatchmakerPreferenceSuggestionSchema,
       proposal: MatchmakerPreferenceProposalSchema.nullable(),

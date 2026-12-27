@@ -8,7 +8,7 @@ vi.mock('@/components/browser-pane/BrowserPane', () => ({
   ),
 }));
 vi.mock('./MatchmakerAgentsPanel', () => ({
-  MatchmakerAgentsPanel: () => <h1>Saved candidate workspace</h1>,
+  MatchmakerAgentsPanel: ({ onOpenProfile }: { onOpenProfile: (url: string) => void }) => <><h1>Saved candidate workspace</h1><input aria-label="Draft" /><button onClick={() => onOpenProfile('https://my.shaadi.com/profile?profileid=example')}>Open candidate</button></>,
 }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -32,4 +32,23 @@ it('keeps the saved candidate workspace visible when the native tab cannot open'
   fireEvent.click(app.getByRole('button', { name: 'Open Shaadi.com' }));
   expect(await app.findByRole('alert')).toHaveTextContent('Browser unavailable');
   expect(app.getByRole('heading', { name: 'Saved candidate workspace' })).toBeInTheDocument();
+});
+
+it('opens a saved profile in the embedded browser', async () => {
+  const invoke = vi.fn().mockResolvedValue({ ok: true });
+  vi.stubGlobal('ipc', { invoke });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Open candidate' }));
+  expect(await app.findByRole('button', { name: 'Close browser' })).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('browser:newTab', { url: 'https://my.shaadi.com/profile?profileid=example' });
+});
+
+it('keeps unsaved drafts while the browser is open', async () => {
+  vi.stubGlobal('ipc', { invoke: vi.fn().mockResolvedValue({ ok: true }) });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.change(app.getByRole('textbox', { name: 'Draft' }), { target: { value: 'Unsaved' } });
+  fireEvent.click(app.getByRole('button', { name: 'Open candidate' }));
+  fireEvent.click(await app.findByRole('button', { name: 'Back to Matchmaker' }));
+  expect(app.getByRole('textbox', { name: 'Draft' })).toHaveValue('Unsaved');
+  expect(app.getByRole('textbox', { name: 'Draft' })).toBeVisible();
 });

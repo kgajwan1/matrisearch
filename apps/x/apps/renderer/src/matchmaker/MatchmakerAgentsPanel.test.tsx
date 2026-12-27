@@ -1,13 +1,17 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { MatchmakerAgentsPanel } from './MatchmakerAgentsPanel';
+import { MatchmakerAgentsPanel as Panel } from './MatchmakerAgentsPanel';
 
 vi.mock('@/components/settings-dialog', () => ({
   SettingsDialog: ({ children }: { children: ReactNode }) => children,
 }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function MatchmakerAgentsPanel({ onOpenProfile = () => undefined, active }: { onOpenProfile?: (url: string) => void; active?: boolean }) {
+  return <Panel onOpenProfile={onOpenProfile} active={active} />;
+}
 
 function emptyPreferences() {
   return {
@@ -21,6 +25,232 @@ function emptyPreferences() {
 function emptyCandidateStore() {
   return { schemaVersion: 1 as const, candidates: [], assessments: [], reviewDecisions: [], feedback: [] };
 }
+
+it('shows the complete analyst proposal before approval and clears it when dismissed', async () => {
+  const initial = emptyPreferences();
+  const criteria = [
+    { id: 'origin', label: 'Family origin in Surat or Mumbai', kind: 'weighted' as const, weight: 4 },
+    { id: 'citizenship', label: 'US citizenship', kind: 'deal-breaker' as const },
+    { id: 'relocation', label: 'Location', kind: 'flexible' as const, flexibility: 'Open to relocation' },
+  ];
+  const proposal = { id: 'p1', baseVersionId: 'preferences-0', createdAt: '2026-12-26T00:00:00.000Z', criteria, source: 'analyst' as const, editableCriterionIds: [], status: 'proposed' as const };
+  const state = { ...initial, proposals: [proposal] };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma' };
+    if (channel === 'matchmaker:preferences:get') return initial;
+    if (channel === 'matchmaker:candidates:get') return emptyCandidateStore();
+    if (channel === 'matchmaker:preferences:propose') return { suggestion: { criteria, rationale: 'Proposed criteria.', clarifyingQuestions: ['Which areas?'] }, proposal, state };
+    if (channel === 'matchmaker:preferences:resolve') return { ...state, proposals: [{ ...proposal, status: 'dismissed' }] };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const app = render(<MatchmakerAgentsPanel />);
+  fireEvent.change(await app.findByLabelText('Preference request'), { target: { value: 'Consider where they grew up.' } });
+  fireEvent.click(app.getByRole('button', { name: 'Ask Preference Analyst' }));
+  expect(await app.findByText('Which areas?')).toBeInTheDocument();
+  const heading = app.getByRole('heading', { name: 'Complete proposed criteria' });
+  const preview = heading.parentElement!;
+  const fullList = heading.nextElementSibling;
+  if (!(fullList instanceof HTMLElement)) throw new Error('Expected the complete criteria list');
+  expect(within(fullList).getByText('Family origin in Surat or Mumbai (weighted: very important)')).toBeInTheDocument();
+  expect(within(fullList).getByText('US citizenship (deal-breaker)')).toBeInTheDocument();
+  expect(within(fullList).getByText('Location (flexible: Open to relocation)')).toBeInTheDocument();
+  expect(within(preview).getByText('Approval adds new criteria and applies the edits shown; other existing criteria are preserved.')).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('matchmaker:preferences:propose', { request: 'Consider where they grew up.', editableCriterionIds: [] });
+  expect(invoke).not.toHaveBeenCalledWith('matchmaker:preferences:resolve', expect.anything());
+  fireEvent.click(app.getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:preferences:resolve', { proposalId: 'p1', action: 'dismiss' }));
+  expect(app.queryByRole('heading', { name: 'Complete proposed criteria' })).not.toBeInTheDocument();
+  expect(app.queryByText(/suggestion matches the active version/)).not.toBeInTheDocument();
+});
+
+it('shows saved proposals and warns when approving one would remove all criteria', async () => {
+  const initial = {
+    ...emptyPreferences(),
+    proposals: [
+      { id: 'p1', baseVersionId: 'preferences-0', createdAt: '2026-12-26T00:00:00.000Z', criteria: [{ id: 'nearby', label: 'Lives nearby', kind: 'weighted', weight: 3 }], rationale: 'Full list', status: 'proposed' },
+      { id: 'p2', baseVersionId: 'preferences-0', createdAt: '2026-12-26T00:00:00.000Z', criteria: [], rationale: 'Clear list', status: 'proposed' },
+    ],
+  };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: false };
+    if (channel === 'matchmaker:preferences:get') return initial;
+    if (channel === 'matchmaker:candidates:get') return emptyCandidateStore();
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const app = render(<MatchmakerAgentsPanel />);
+  const full = (await app.findByText(/Pending criteria proposal.*Full list/)).parentElement!;
+  const empty = app.getByText(/Pending criteria proposal.*Clear list/).parentElement!;
+  expect(within(full).getByText('Lives nearby (weighted: moderately important)')).toBeInTheDocument();
+  expect(within(full).getByText(/Older proposal with unknown origin.*replaces all active criteria/)).toBeInTheDocument();
+  expect(within(empty).getByText('No criteria. Approving will remove all active criteria.')).toBeInTheDocument();
+  expect(within(full).getByRole('button', { name: 'Approve' })).toBeEnabled();
+  expect(within(empty).getByRole('button', { name: 'Approve' })).toBeEnabled();
+});
+
+it('only requests edits to selected existing criteria and previews additions and changes', async () => {
+  const originalCriteria = [
+    { id: 'location', label: 'Lives nearby', kind: 'weighted' as const, weight: 2 },
+    { id: 'smoke', label: 'Does not smoke', kind: 'deal-breaker' as const },
+  ];
+  const initial = {
+    ...emptyPreferences(),
+    approvedVersions: [{ id: 'v1', version: 1, createdAt: '2026-12-26T00:00:00.000Z', criteria: originalCriteria }],
+  };
+  const criteria = [
+    { ...originalCriteria[0], weight: 4 }, originalCriteria[1],
+    { id: 'hiking', label: 'Enjoys hiking', kind: 'weighted' as const, weight: 3 },
+  ];
+  const proposal = { id: 'p1', baseVersionId: 'v1', createdAt: '2026-12-26T00:00:00.000Z', criteria, source: 'analyst' as const, editableCriterionIds: ['location'], status: 'proposed' as const };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true };
+    if (channel === 'matchmaker:preferences:get') return initial;
+    if (channel === 'matchmaker:candidates:get') return emptyCandidateStore();
+    if (channel === 'matchmaker:preferences:propose') return { suggestion: { criteria, rationale: 'Changes.', clarifyingQuestions: [] }, proposal, state: { ...initial, proposals: [proposal] } };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const app = render(<MatchmakerAgentsPanel />);
+  expect(await app.findByText('Active criteria · version 1')).toBeInTheDocument();
+  fireEvent.click(app.getByText('Select existing criteria to edit (optional)'));
+  fireEvent.click(app.getByRole('checkbox', { name: 'Allow analyst to edit: Lives nearby' }));
+  fireEvent.change(app.getByLabelText('Preference request'), { target: { value: 'Prioritize proximity and add hiking.' } });
+  fireEvent.click(app.getByRole('button', { name: 'Ask Preference Analyst' }));
+  const heading = await app.findByRole('heading', { name: 'Complete proposed criteria' });
+  expect(invoke).toHaveBeenCalledWith('matchmaker:preferences:propose', { request: 'Prioritize proximity and add hiking.', editableCriterionIds: ['location'] });
+  const preview = heading.parentElement!;
+  const newCriteria = within(preview).getByRole('heading', { name: 'New criteria' }).parentElement!;
+  expect(within(newCriteria).getByText('Enjoys hiking (weighted: moderately important)')).toBeInTheDocument();
+  expect(within(preview).getByText('Lives nearby (weighted: somewhat important) → Lives nearby (weighted: very important)')).toBeInTheDocument();
+  expect(within(preview).getByText('Does not smoke (deal-breaker)')).toBeInTheDocument();
+  expect(app.getByRole('checkbox', { name: 'Allow analyst to edit: Lives nearby' })).not.toBeChecked();
+});
+
+it('shows unchanged analyst suggestions without suggesting that approval is available', async () => {
+  const initial = emptyPreferences();
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true };
+    if (channel === 'matchmaker:preferences:get') return initial;
+    if (channel === 'matchmaker:candidates:get') return emptyCandidateStore();
+    if (channel === 'matchmaker:preferences:propose') return { suggestion: { criteria: [], rationale: 'No changes.', clarifyingQuestions: [] }, proposal: null, state: initial };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const app = render(<MatchmakerAgentsPanel />);
+  fireEvent.change(await app.findByLabelText('Preference request'), { target: { value: 'Clarify my criteria.' } });
+  fireEvent.click(app.getByRole('button', { name: 'Ask Preference Analyst' }));
+  expect(await app.findByRole('heading', { name: 'Complete suggested criteria' })).toBeInTheDocument();
+  expect(app.queryByRole('button', { name: 'Approve criteria' })).not.toBeInTheDocument();
+  expect(app.getByText('No criteria changes were saved; the suggestion matches the active version.')).toBeInTheDocument();
+});
+
+it('opens saved profile links from candidate names without treating viewer identities as direct links', async () => {
+  const createdAt = '2026-12-25T00:00:00.000Z';
+  const profile = (id: string, source: { kind: string; label: string; reference?: string; url?: string }) => ({
+    id, displayName: id, createdAt, updatedAt: createdAt, originalProfile: 'Evidence', source,
+    evidenceRevision: 1, facts: [], unansweredQuestions: [],
+    evidenceRevisions: [{ revision: 1, createdAt, facts: [], unansweredQuestions: [] }], corrections: [],
+  });
+  const store = { ...emptyCandidateStore(), candidates: [
+    profile('Shaadi', { kind: 'shaadi', label: 'Shaadi', reference: 'https://my.shaadi.com/profile?profileid=ABC123' }),
+    profile('Share', { kind: 'jeevansathi', label: 'Jeevansathi', reference: 'jeevansathi-share:ABC123', url: 'https://www.jeevansathi.com/e/a10/50/?username=ABC123' }),
+    profile('Viewer', { kind: 'jeevansathi', label: 'Jeevansathi', reference: 'https://www.jeevansathi.com/mymatches/profile?id=ABC123' }),
+    profile('File', { kind: 'shaadi', label: 'Shaadi', reference: 'shaadi-ABC123.png' }),
+    profile('Unsafe', { kind: 'manual', label: 'Manual', reference: 'javascript:alert(1)' }),
+  ] };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma' };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return store;
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const onOpenProfile = vi.fn();
+  const app = render(<MatchmakerAgentsPanel onOpenProfile={onOpenProfile} />);
+  fireEvent.click((await app.findAllByRole('button', { name: "Open Shaadi's profile" }))[0]);
+  fireEvent.click(app.getAllByRole('button', { name: "Open Share's profile" })[1]);
+  expect(onOpenProfile.mock.calls).toEqual([
+    ['https://my.shaadi.com/profile?profileid=ABC123'],
+    ['https://www.jeevansathi.com/e/a10/50/?username=ABC123'],
+  ]);
+  expect(app.queryByRole('button', { name: "Open Viewer's profile" })).not.toBeInTheDocument();
+  expect(app.queryByRole('button', { name: "Open File's profile" })).not.toBeInTheDocument();
+  expect(app.queryByRole('button', { name: "Open Unsafe's profile" })).not.toBeInTheDocument();
+  expect(app.getAllByText('No direct profile link saved.')).toHaveLength(3);
+});
+
+it('reloads captured profiles on return without discarding a draft', async () => {
+  const createdAt = '2026-12-25T00:00:00.000Z';
+  const captured = {
+    id: 'new', displayName: 'Captured', createdAt, updatedAt: createdAt, originalProfile: 'Evidence',
+    source: { kind: 'manual', label: 'Manual' }, evidenceRevision: 1, facts: [], unansweredQuestions: [],
+    evidenceRevisions: [{ revision: 1, createdAt, facts: [], unansweredQuestions: [] }], corrections: [],
+  };
+  let store: { candidates: unknown[] } = emptyCandidateStore();
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma' };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return store;
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const app = render(<MatchmakerAgentsPanel active />);
+  await app.findByText('Save and analyze profiles to see compatibility.');
+  fireEvent.click(app.getByRole('button', { name: 'Add profile fact' }));
+  fireEvent.change(app.getByRole('textbox', { name: 'Profile fact 1 value' }), { target: { value: 'Unsaved detail' } });
+  app.rerender(<MatchmakerAgentsPanel active={false} />);
+  store = { ...emptyCandidateStore(), candidates: [captured] };
+  app.rerender(<MatchmakerAgentsPanel active />);
+  expect((await app.findAllByText('Captured')).length).toBeGreaterThan(0);
+  expect(app.getByRole('textbox', { name: 'Profile fact 1 value' })).toHaveValue('Unsaved detail');
+});
+
+it('updates rankings and evidence explanations after approving a weight change without reanalyzing', async () => {
+  const createdAt = '2026-12-25T00:00:00.000Z';
+  const criteria = [
+    { id: 'required', kind: 'deal-breaker' as const, label: 'Required' },
+    { id: 'first', kind: 'weighted' as const, label: 'First preference', weight: 2 },
+    { id: 'second', kind: 'weighted' as const, label: 'Second preference', weight: 3 },
+  ];
+  const nextCriteria = criteria.map((item) => item.id === 'first' ? { ...item, weight: 5 } : item);
+  const initial = {
+    ...emptyPreferences(),
+    approvedVersions: [{ id: 'v1', version: 1, createdAt, criteria }],
+    proposals: [{ id: 'p1', baseVersionId: 'v1', createdAt, criteria: nextCriteria, status: 'proposed' as const }],
+  };
+  const approved = {
+    ...initial,
+    approvedVersions: [...initial.approvedVersions, { id: 'v2', version: 2, createdAt, criteria: nextCriteria }],
+    proposals: [{ ...initial.proposals[0], status: 'approved' as const }],
+  };
+  function profile(id: string, first: 'alignment' | 'possible-friction', second: 'alignment' | 'possible-friction') {
+    const finding = (criterionId: string, status: 'alignment' | 'possible-friction') => ({ criterionId, status, explanation: 'Evidence found.', evidenceExcerpts: ['Evidence'] });
+    const analysis = { preferenceVersionId: 'v1', findings: [finding('required', 'alignment'), finding('first', first), finding('second', second)] };
+    return {
+      id, displayName: id, createdAt, updatedAt: createdAt, originalProfile: 'Evidence',
+      source: { kind: 'manual', label: 'Manual' }, evidenceRevision: 1, facts: [], unansweredQuestions: [], analysis,
+      evidenceRevisions: [{ revision: 1, createdAt, facts: [], unansweredQuestions: [], analysis }], corrections: [],
+    };
+  }
+  const store = { ...emptyCandidateStore(), candidates: [profile('Ada', 'alignment', 'possible-friction'), profile('Bea', 'possible-friction', 'alignment')] };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma' };
+    if (channel === 'matchmaker:preferences:get') return initial;
+    if (channel === 'matchmaker:candidates:get') return store;
+    if (channel === 'matchmaker:preferences:resolve') return approved;
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const app = render(<MatchmakerAgentsPanel />);
+  expect(await app.findByText('#1 · Bea · eligible')).toBeInTheDocument();
+  expect(app.getByText('40/100 · Evidence coverage: 2/2 weighted preferences')).toBeInTheDocument();
+  expect(app.getAllByText('First preference: alignment · somewhat important × 2/2 profiles')).toHaveLength(1);
+  fireEvent.click(app.getByRole('button', { name: 'Approve' }));
+  expect(await app.findByText('#1 · Ada · eligible')).toBeInTheDocument();
+  expect(app.getByText('63/100 · Evidence coverage: 2/2 weighted preferences')).toBeInTheDocument();
+  expect(invoke.mock.calls.some(([channel]) => channel === 'matchmaker:candidates:analyze')).toBe(false);
+});
 
 it.each([
   { kind: 'jeevansathi', label: 'Jeevansathi', reference: 'https://www.jeevansathi.com/profile' },
@@ -106,6 +336,7 @@ it('saves profile facts separately and requires approval for directly edited cri
     if (channel === 'matchmaker:preferences:resolve') return approved;
     throw new Error(`Unexpected IPC channel: ${channel}`);
   });
+
   vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
 
   const app = render(<MatchmakerAgentsPanel />);
@@ -130,6 +361,48 @@ it('saves profile facts separately and requires approval for directly edited cri
 
   fireEvent.click(app.getByRole('button', { name: 'Approve' }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:preferences:resolve', { proposalId: 'proposal-one', action: 'approve' }));
+  expect(app.getByText('Active criteria · version 1')).toBeInTheDocument();
+});
+
+it('offers optional examples and saves text importance selections as numeric weights only in a proposal', async () => {
+  const initial = {
+    ...emptyPreferences(),
+    approvedVersions: [{ id: 'v1', version: 1, createdAt: '2026-12-25T00:00:00.000Z', criteria: [{ id: 'existing', label: 'Enjoys hiking', kind: 'weighted' as const, weight: 4 }] }],
+  };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: false };
+    if (channel === 'matchmaker:preferences:get') return initial;
+    if (channel === 'matchmaker:candidates:get') return emptyCandidateStore();
+    if (channel === 'matchmaker:preferences:proposeCriteria') return initial;
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const app = render(<MatchmakerAgentsPanel />);
+  expect(await app.findByText('Active criteria · version 1')).toBeInTheDocument();
+  expect(app.getByRole('combobox', { name: 'Preference 1 importance' })).toHaveValue('4');
+  fireEvent.click(app.getByText('Browse suggested preferences'));
+  const examples = app.getAllByRole('button', { name: /^Add example:/ });
+  expect(examples.length).toBeGreaterThanOrEqual(30);
+  expect(examples.length).toBeLessThanOrEqual(40);
+  const add = app.getByRole('button', { name: 'Add example: Values kindness' });
+  fireEvent.click(add);
+  expect(add).toBeDisabled();
+  expect(app.getByRole('textbox', { name: 'Preference 2 label' })).toHaveValue('Values kindness');
+  const importance = app.getByRole('combobox', { name: 'Preference 2 importance' });
+  expect(importance).toHaveValue('3');
+  expect(importance).toHaveTextContent('Moderately important');
+  fireEvent.change(importance, { target: { value: '5' } });
+  expect(invoke).not.toHaveBeenCalledWith('matchmaker:preferences:resolve', expect.anything());
+  expect(invoke).not.toHaveBeenCalledWith('matchmaker:preferences:proposeCriteria', expect.anything());
+  fireEvent.click(app.getByRole('button', { name: 'Propose criteria changes' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('matchmaker:preferences:proposeCriteria', {
+    baseVersionId: 'v1',
+    criteria: [
+      { id: 'existing', label: 'Enjoys hiking', kind: 'weighted', weight: 4 },
+      { id: expect.any(String), label: 'Values kindness', kind: 'weighted', weight: 5 },
+    ],
+    rationale: 'Criteria edited directly by the user.',
+  }));
   expect(app.getByText('Active criteria · version 1')).toBeInTheDocument();
 });
 

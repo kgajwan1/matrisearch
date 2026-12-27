@@ -30,6 +30,8 @@ export const MatchmakerPreferenceProposalSchema = z.object({
   baseVersionId: z.string().min(1),
   createdAt: z.string().datetime(),
   criteria: z.array(MatchmakerCriterionSchema),
+  source: z.enum(['analyst', 'manual']).optional(),
+  editableCriterionIds: z.array(z.string().min(1)).optional(),
   rationale: z.string().optional(),
   status: z.enum(['proposed', 'approved', 'dismissed']),
   resolvedAt: z.string().datetime().optional(),
@@ -68,7 +70,7 @@ export const MatchmakerCandidateQuestionSchema = z.object({
 
 export const MatchmakerCandidateFindingSchema = z.object({
   criterionId: z.string().min(1),
-  status: z.enum(['alignment', 'possible-friction', 'unknown']),
+  status: z.enum(['alignment', 'possible-friction', 'contradiction', 'unknown']),
   explanation: z.string().min(1),
   evidenceExcerpts: z.array(z.string().min(1)),
 });

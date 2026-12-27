@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   MatchmakerCandidate,
   MatchmakerCandidateStore,
@@ -8,13 +8,15 @@ import type {
   MatchmakerPreferenceState,
   MatchmakerPreferenceSuggestion,
 } from '@x/shared/dist/matchmaker.js';
-import { matchmakerJeevansathiShareIdentity } from '@x/shared/dist/matchmaker.js';
-import { Button } from '@/components/kit/button';
+import { isMatchmakerJeevansathiViewerUrl, matchmakerJeevansathiShareIdentity, matchmakerJeevansathiShareReference } from '@x/shared/dist/matchmaker.js';
+import { calculateMatchmakerCompatibility } from '@x/shared/dist/matchmaker-compatibility.js';
+import { Button, TextButton } from '@/components/kit/button';
 import { Card } from '@/components/kit/card';
-import { Input, NativeSelect } from '@/components/kit/input';
+import { Checkbox, Input, NativeSelect } from '@/components/kit/input';
 import { Page, SectionTitle } from '@/components/kit/page';
 import { Textarea } from '@/components/kit/textarea';
 import { SettingsDialog } from '@/components/settings-dialog';
+import { PREFERENCE_IMPORTANCE, PREFERENCE_SUGGESTIONS, preferenceImportanceLabel } from './preference-suggestions';
 
 const MATCHMAKER_INTAKE_SOURCES = {
   manual: 'Other / manual entry',
@@ -78,9 +80,42 @@ function errorMessage(error: unknown): string {
 }
 
 function criterionLabel(criterion: MatchmakerPreferenceState['approvedVersions'][number]['criteria'][number]): string {
-  if (criterion.kind === 'weighted') return `${criterion.label} (weight ${criterion.weight})`;
+  if (criterion.kind === 'weighted') return `${criterion.label} (weighted: ${preferenceImportanceLabel(criterion.weight).toLowerCase()})`;
   if (criterion.kind === 'flexible') return `${criterion.label} (flexible: ${criterion.flexibility})`;
   return `${criterion.label} (deal-breaker)`;
+}
+
+function CriteriaPreview({ criteria, isProposal, source, baseCriteria }: {
+  criteria: MatchmakerCriterion[];
+  isProposal: boolean;
+  source?: MatchmakerPreferenceProposal['source'];
+  baseCriteria?: MatchmakerCriterion[];
+}) {
+  const before = new Map((baseCriteria ?? []).map((criterion) => [criterion.id, criterion]));
+  const added = criteria.filter((criterion) => !before.has(criterion.id));
+  const edited = criteria.flatMap((criterion) => {
+    const previous = before.get(criterion.id);
+    return previous && JSON.stringify(previous) !== JSON.stringify(criterion) ? [{ previous, criterion }] : [];
+  });
+  return <div className="space-y-1">
+    {isProposal && source === 'analyst' && <div className="space-y-1">
+      <p className="text-sm text-muted-foreground">Approval adds new criteria and applies the edits shown; other existing criteria are preserved.</p>
+      {!baseCriteria && <p className="text-sm text-destructive">The base version is unavailable, so changes cannot be shown.</p>}
+      {baseCriteria && added.length > 0 && <div>
+        <SectionTitle as="h4" size="sm">New criteria</SectionTitle>
+        <ul className="list-disc pl-5 text-sm">{added.map((criterion) => <li key={criterion.id}>{criterionLabel(criterion)}</li>)}</ul>
+      </div>}
+      {baseCriteria && edited.length > 0 && <div>
+        <SectionTitle as="h4" size="sm">Changes to existing criteria</SectionTitle>
+        <ul className="list-disc pl-5 text-sm">{edited.map(({ previous, criterion }) => <li key={criterion.id}>{criterionLabel(previous)} → {criterionLabel(criterion)}</li>)}</ul>
+      </div>}
+    </div>}
+    <SectionTitle as="h4" size="sm">Complete {isProposal ? 'proposed' : 'suggested'} criteria</SectionTitle>
+    {isProposal && source !== 'analyst' && <p className="text-sm text-muted-foreground">{source === 'manual' ? 'Direct-edit proposal.' : 'Older proposal with unknown origin.'} Approving replaces all active criteria with this list.</p>}
+    {criteria.length > 0
+      ? <ul className="list-disc pl-5 text-sm">{criteria.map((criterion) => <li key={criterion.id}>{criterionLabel(criterion)}</li>)}</ul>
+      : <p className="text-sm">{isProposal ? 'No criteria. Approving will remove all active criteria.' : 'No criteria.'}</p>}
+  </div>;
 }
 
 function criterionWithKind(criterion: MatchmakerCriterion, kind: MatchmakerCriterion['kind']): MatchmakerCriterion {
@@ -90,7 +125,30 @@ function criterionWithKind(criterion: MatchmakerCriterion, kind: MatchmakerCrite
   return { ...base, kind, flexibility: criterion.kind === 'flexible' ? criterion.flexibility : '' };
 }
 
-export function MatchmakerAgentsPanel() {
+function candidateProfileUrl(candidate: MatchmakerCandidate): string | null {
+  for (const value of [candidate.source.url, candidate.source.reference]) {
+    if (!value) continue;
+    try {
+      const url = new URL(value);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
+      if (isMatchmakerJeevansathiViewerUrl(value) && !matchmakerJeevansathiShareReference(value)) continue;
+      return url.href;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function CandidateName({ candidate, onOpenProfile }: { candidate: MatchmakerCandidate; onOpenProfile: (url: string) => void }) {
+  const name = candidate.displayName ?? `Profile ${candidate.id}`;
+  const url = candidateProfileUrl(candidate);
+  return url
+    ? <TextButton aria-label={`Open ${name}'s profile`} onClick={() => onOpenProfile(url)}>{name}</TextButton>
+    : <>{name}</>;
+}
+
+export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpenProfile: (url: string) => void; active?: boolean }) {
   const [model, setModel] = useState<{ ready: boolean; model?: string; message?: string } | null>(null);
   const [preferences, setPreferences] = useState<MatchmakerPreferenceState | null>(null);
   const [profileFacts, setProfileFacts] = useState<MatchmakerProfileFact[]>([]);
@@ -101,6 +159,7 @@ export function MatchmakerAgentsPanel() {
   const [criteriaError, setCriteriaError] = useState('');
   const [correctionDrafts, setCorrectionDrafts] = useState<Record<string, string>>({});
   const [preferenceRequest, setPreferenceRequest] = useState('');
+  const [editableCriterionIds, setEditableCriterionIds] = useState<string[]>([]);
   const [suggestion, setSuggestion] = useState<MatchmakerPreferenceSuggestion | null>(null);
   const [activeProposal, setActiveProposal] = useState<MatchmakerPreferenceProposal | null>(null);
   const [preferenceError, setPreferenceError] = useState('');
@@ -150,6 +209,25 @@ export function MatchmakerAgentsPanel() {
 
   useEffect(() => window.ipc.on('matchmaker:candidates:importProgress', setImportProgress), []);
 
+  // 2026-12-25 (review fix): the panel stays mounted behind the browser so drafts
+  // survive, so it has to reload whatever the browser captured when it comes back.
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current === active) return;
+    wasActive.current = active;
+    if (!active) return;
+    void (async () => {
+      try {
+        const store = await window.ipc.invoke('matchmaker:candidates:get', null);
+        setCandidateStore(store);
+        setSelectedCandidate((current) => current && (store.candidates.find((item) => item.id === current.id) ?? null));
+        setLoadError('');
+      } catch (error) {
+        setLoadError(errorMessage(error));
+      }
+    })();
+  }, [active]);
+
   async function refreshModelStatus() {
     setCandidateError('');
     try {
@@ -194,10 +272,11 @@ export function MatchmakerAgentsPanel() {
     setBusy(true);
     setPreferenceError('');
     try {
-      const result = await window.ipc.invoke('matchmaker:preferences:propose', { request: preferenceRequest });
+      const result = await window.ipc.invoke('matchmaker:preferences:propose', { request: preferenceRequest, editableCriterionIds });
       setSuggestion(result.suggestion);
       setActiveProposal(result.proposal);
       setPreferences(result.state);
+      setEditableCriterionIds([]);
     } catch (error) {
       setPreferenceError(errorMessage(error));
     } finally {
@@ -211,8 +290,14 @@ export function MatchmakerAgentsPanel() {
     try {
       const state = await window.ipc.invoke('matchmaker:preferences:resolve', { proposalId, action });
       setPreferences(state);
-      if (action === 'approve') setCriteriaDraft(state.approvedVersions.at(-1)?.criteria ?? []);
-      if (activeProposal?.id === proposalId) setActiveProposal(null);
+      if (action === 'approve') {
+        setCriteriaDraft(state.approvedVersions.at(-1)?.criteria ?? []);
+        setEditableCriterionIds([]);
+      }
+      if (activeProposal?.id === proposalId) {
+        setActiveProposal(null);
+        setSuggestion(null);
+      }
     } catch (error) {
       setPreferenceError(errorMessage(error));
     } finally {
@@ -343,9 +428,20 @@ export function MatchmakerAgentsPanel() {
   const criteriaChanged = currentPreferences !== undefined
     && JSON.stringify(criteriaDraft) !== JSON.stringify(currentPreferences.criteria);
   const pendingProposals = preferences?.proposals.filter((proposal) => proposal.status === 'proposed') ?? [];
+  let rankings: ReturnType<typeof calculateMatchmakerCompatibility> = [];
+  let rankingError = '';
+  if (preferences && candidateStore) {
+    try {
+      rankings = calculateMatchmakerCompatibility(candidateStore.candidates, preferences.approvedVersions);
+    } catch (error) {
+      rankingError = errorMessage(error);
+    }
+  }
+
+  const pendingAnalysis = rankings.filter((result) => result.needsAnalysis).length;
 
   return (
-    <Page title="Matchmaker" description="Your saved profiles and source evidence. Local Gemma can extract facts; ranking is intentionally not connected yet." width="narrow">
+    <Page title="Matchmaker" description="Your saved profiles, source evidence, and compatibility against your approved criteria." width="narrow">
       <div className="space-y-5">
 
         <Card size="md" tone={model?.ready ? 'success' : 'warning'} className="space-y-3">
@@ -362,6 +458,31 @@ export function MatchmakerAgentsPanel() {
         </Card>
 
         {loadError && <p role="alert" className="text-sm text-destructive">Could not load Matchmaker data: {loadError}</p>}
+
+        <Card size="lg" className="space-y-3">
+          <SectionTitle size="sm">Compatibility rankings</SectionTitle>
+          <p className="text-sm text-muted-foreground">Scores use your weighted preferences and how often each has evidence across saved profiles. Unknown preferences count as unmet. Only eligible profiles are ranked; these results are not yet saved as assessment history.</p>
+          {rankingError && <p role="alert" className="text-sm text-destructive">Could not calculate rankings: {rankingError}</p>}
+          {rankings.some((result) => result.provisional) && <p role="status" className="text-sm">Scores are provisional: {pendingAnalysis} of {rankings.length} profiles need analysis against your current weighted preferences. Until then, a new or reworded preference counts for little or nothing.</p>}
+          {!rankingError && rankings.length === 0 && <p className="text-sm text-muted-foreground">Save and analyze profiles to see compatibility.</p>}
+          {rankings.map((result, index) => {
+            const candidate = candidateStore?.candidates.find((item) => item.id === result.candidateId);
+            if (!candidate) return null;
+            return <Card key={result.candidateId} size="sm" className="space-y-1">
+              <p className="text-sm font-medium">{result.eligibility === 'eligible' && result.score !== null ? `#${index + 1} · ` : ''}<CandidateName candidate={candidate} onOpenProfile={onOpenProfile} /> · {result.eligibility.replaceAll('-', ' ')}</p>
+              <p className="text-sm">{result.score === null ? 'Score unavailable' : `${result.score}/100${result.provisional ? ' (provisional)' : ''}`}{result.needsAnalysis ? ' · Needs analysis' : ''} · Evidence coverage: {result.evidenceCoverage.known}/{result.evidenceCoverage.total} weighted preferences</p>
+              <details className="text-sm">
+                <summary className="cursor-pointer">Why this result?</summary>
+                <ul className="space-y-2 pt-2">{result.criteria.map((item) => <li key={item.criterion.id}>
+                  <p>{item.criterion.label}: {item.finding.status.replaceAll('-', ' ')}{item.criterion.kind === 'weighted' ? ` · ${preferenceImportanceLabel(item.criterion.weight).toLowerCase()} × ${item.occurrence}/${item.population} profiles` : ''}</p>
+                  <p className="text-muted-foreground">{item.finding.explanation}</p>
+                  {item.criterion.kind === 'deal-breaker' && item.finding.status === 'possible-friction' && <p className="text-muted-foreground">Possible friction is not a confirmed contradiction. Reanalyze to clarify.</p>}
+                  {item.finding.evidenceExcerpts.map((excerpt, excerptIndex) => <blockquote key={excerptIndex} className="border-l-2 border-border pl-3 text-muted-foreground">“{excerpt}”</blockquote>)}
+                </li>)}</ul>
+              </details>
+            </Card>;
+          })}
+        </Card>
 
         <Card size="lg" className="space-y-4">
           <div>
@@ -383,9 +504,23 @@ export function MatchmakerAgentsPanel() {
         <Card size="lg" className="space-y-4">
           <div>
             <SectionTitle size="sm">Preferences</SectionTitle>
-            <p className="text-sm text-muted-foreground">Edit deal-breakers, weighted preferences, or flexibility. Saving creates a proposal; only approval activates a new version.</p>
+            <p className="text-sm text-muted-foreground">Choose how important each preference is, not how likely it is. Deal-breakers are separate. Saving creates a proposal; only approval activates a new version.</p>
           </div>
-          {criteriaDraft.map((criterion, index) => <Card key={criterion.id} size="sm" className="grid gap-2 sm:grid-cols-[minmax(10rem,1fr)_10rem_8rem_auto]">
+          <details className="space-y-3 text-sm">
+            <summary className="cursor-pointer">Browse suggested preferences</summary>
+            <p className="text-muted-foreground">These are optional examples inspired by relationship research and common profile topics, not a ranking. Add only what you want and edit the wording to fit; nothing changes your approved criteria until you approve a proposal.</p>
+            {PREFERENCE_SUGGESTIONS.map((group) => <div key={group.group} className="space-y-1">
+              <SectionTitle as="h3" size="sm">{group.group}</SectionTitle>
+              <ul className="space-y-1">{group.examples.map((example) => {
+                const added = criteriaDraft.some((criterion) => criterion.label.trim().toLowerCase() === example.toLowerCase());
+                return <li key={example} className="flex items-center justify-between gap-2">
+                  <span>{example}</span>
+                  <Button variant="outline" size="sm" aria-label={`Add example: ${example}`} disabled={added} onClick={() => setCriteriaDraft((items) => items.some((item) => item.label.trim().toLowerCase() === example.toLowerCase()) ? items : [...items, { id: crypto.randomUUID(), label: example, kind: 'weighted', weight: 3 }])}>{added ? 'Added' : 'Add'}</Button>
+                </li>;
+              })}</ul>
+            </div>)}
+          </details>
+          {criteriaDraft.map((criterion, index) => <Card key={criterion.id} size="sm" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(10rem,1fr)_9rem_12rem_auto]">
             <Input aria-label={`Preference ${index + 1} label`} value={criterion.label} onChange={(event) => setCriteriaDraft((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item))} placeholder="What matters?" />
             <NativeSelect aria-label={`Preference ${index + 1} type`} size="sm" value={criterion.kind} onChange={(event) => {
               const kind = event.target.value as MatchmakerCriterion['kind'];
@@ -393,7 +528,9 @@ export function MatchmakerAgentsPanel() {
             }}>
               <option value="deal-breaker">Deal-breaker</option><option value="weighted">Weighted</option><option value="flexible">Flexible</option>
             </NativeSelect>
-            {criterion.kind === 'weighted' ? <label className="flex items-center gap-2 text-xs text-muted-foreground">Weight <Input aria-label={`Preference ${index + 1} weight`} type="number" min="1" max="5" step="1" size="sm" className="w-16" value={criterion.weight} onChange={(event) => setCriteriaDraft((items) => items.map((item, itemIndex) => itemIndex === index && item.kind === 'weighted' ? { ...item, weight: Number(event.target.value) } : item))} /></label>
+            {criterion.kind === 'weighted' ? <NativeSelect aria-label={`Preference ${index + 1} importance`} size="sm" value={criterion.weight} onChange={(event) => setCriteriaDraft((items) => items.map((item, itemIndex) => itemIndex === index && item.kind === 'weighted' ? { ...item, weight: Number(event.target.value) } : item))}>
+              {PREFERENCE_IMPORTANCE.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </NativeSelect>
               : criterion.kind === 'flexible' ? <Input aria-label={`Preference ${index + 1} flexibility`} value={criterion.flexibility} onChange={(event) => setCriteriaDraft((items) => items.map((item, itemIndex) => itemIndex === index && item.kind === 'flexible' ? { ...item, flexibility: event.target.value } : item))} placeholder="How flexible?" />
                 : <span className="self-center text-xs text-muted-foreground">Must be met</span>}
             <Button variant="outline" size="sm" onClick={() => setCriteriaDraft((items) => items.filter((_, itemIndex) => itemIndex !== index))}>Remove</Button>
@@ -408,7 +545,7 @@ export function MatchmakerAgentsPanel() {
         <Card size="lg" className="space-y-4">
           <div>
             <SectionTitle size="sm">Preference Analyst</SectionTitle>
-            <p className="text-sm text-muted-foreground">Describe a preference to clarify or change. Gemma can suggest criteria, but cannot approve them.</p>
+            <p className="text-sm text-muted-foreground">Describe preferences to add. To request edits, select the existing criteria below. Gemma cannot approve changes.</p>
           </div>
           <Textarea
             aria-label="Preference request"
@@ -417,6 +554,17 @@ export function MatchmakerAgentsPanel() {
             onChange={(event) => setPreferenceRequest(event.target.value)}
             placeholder="For example: living nearby matters more to me than I initially thought."
           />
+          {currentPreferences && currentPreferences.criteria.length > 0 && <details className="space-y-2 text-sm">
+            <summary className="cursor-pointer">Select existing criteria to edit (optional)</summary>
+            <p className="text-muted-foreground">Only selected criteria can be changed; all other criteria stay as they are.</p>
+            {currentPreferences.criteria.map((criterion) => <label key={criterion.id} className="flex items-start gap-2">
+              <Checkbox aria-label={`Allow analyst to edit: ${criterion.label}`} disabled={busy} checked={editableCriterionIds.includes(criterion.id)} onChange={(event) => {
+                const checked = event.target.checked;
+                setEditableCriterionIds((ids) => checked ? [...ids, criterion.id] : ids.filter((id) => id !== criterion.id));
+              }} />
+              <span>{criterionLabel(criterion)}</span>
+            </label>)}
+          </details>}
           <Button disabled={busy || !preferenceRequest.trim()} onClick={() => void proposePreferences()}>
             {busy ? 'Working…' : 'Ask Preference Analyst'}
           </Button>
@@ -427,6 +575,7 @@ export function MatchmakerAgentsPanel() {
               {suggestion.clarifyingQuestions.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm">
                 {suggestion.clarifyingQuestions.map((question, index) => <li key={`${index}-${question}`}>{question}</li>)}
               </ul>}
+              <CriteriaPreview criteria={activeProposal?.criteria ?? suggestion.criteria} isProposal={Boolean(activeProposal)} source={activeProposal?.source} baseCriteria={preferences?.approvedVersions.find((version) => version.id === activeProposal?.baseVersionId)?.criteria} />
               {activeProposal && <div className="flex gap-2">
                 <Button size="sm" disabled={busy} onClick={() => void resolveProposal(activeProposal.id, 'approve')}>Approve criteria</Button>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => void resolveProposal(activeProposal.id, 'dismiss')}>Dismiss</Button>
@@ -441,8 +590,9 @@ export function MatchmakerAgentsPanel() {
               : <ul className="list-disc pl-5 text-sm">{currentPreferences.criteria.map((criterion) => <li key={criterion.id}>{criterionLabel(criterion)}</li>)}</ul>}
           </div>}
           {pendingProposals.filter((proposal) => proposal.id !== activeProposal?.id).map((proposal) => (
-            <Card key={proposal.id} size="sm" className="flex flex-wrap items-center justify-between gap-2">
+            <Card key={proposal.id} size="sm" className="space-y-2">
               <p className="text-sm">Pending criteria proposal based on version {proposal.baseVersionId}: {proposal.rationale}</p>
+              <CriteriaPreview criteria={proposal.criteria} isProposal source={proposal.source} baseCriteria={preferences?.approvedVersions.find((version) => version.id === proposal.baseVersionId)?.criteria} />
               <div className="flex gap-2">
                 <Button size="sm" disabled={busy} onClick={() => void resolveProposal(proposal.id, 'approve')}>Approve</Button>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => void resolveProposal(proposal.id, 'dismiss')}>Dismiss</Button>
@@ -532,7 +682,7 @@ export function MatchmakerAgentsPanel() {
               <Card key={candidate.id} size="sm" className="flex flex-wrap items-start gap-3">
                 <CandidateScreenshotPreview candidate={candidate} />
                 <div className="min-w-0 flex-1 space-y-1">
-                  {candidate.displayName && <p className="text-base font-medium">{candidate.displayName}</p>}
+                  <p className="text-base font-medium"><CandidateName candidate={candidate} onOpenProfile={onOpenProfile} /></p>
                   <p className="line-clamp-3 whitespace-pre-line text-sm">{candidate.originalProfile}</p>
                   <details className="text-xs">
                     <summary className="cursor-pointer text-muted-foreground">Read full captured profile</summary>
@@ -541,6 +691,7 @@ export function MatchmakerAgentsPanel() {
                   <p className="text-xs text-muted-foreground">
                     {candidate.source.label}{candidate.source.reference ? ` · ${candidate.source.reference}` : ''}
                   </p>
+                  {!candidateProfileUrl(candidate) && <p className="text-xs text-muted-foreground">No direct profile link saved.</p>}
                 </div>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => {
                   setSelectedCandidateId(candidate.id);
@@ -566,7 +717,7 @@ export function MatchmakerAgentsPanel() {
 
         <Card size="lg" tone="info" className="space-y-1">
           <SectionTitle size="sm">Matchmaking Strategist</SectionTitle>
-          <p className="text-sm text-muted-foreground">The strategist accepts Compatibility Engine results only. It will explain which eligible candidate merits attention next; score generation remains deterministic and is not yet connected.</p>
+          <p className="text-sm text-muted-foreground">The strategist accepts Compatibility Engine results only. Its comparison workflow is not connected yet.</p>
         </Card>
       </div>
     </Page>
@@ -585,7 +736,7 @@ function CandidateAnalysis({ candidate, currentPreferenceVersionId, correctionDr
       <SectionTitle as="h3" size="sm">Evidence analysis · revision {candidate.evidenceRevision}</SectionTitle>
       {candidate.analysis && <p className="text-xs text-muted-foreground">
         Based on approved preference version {candidate.analysis.preferenceVersionId}
-        {currentPreferenceVersionId && candidate.analysis.preferenceVersionId !== currentPreferenceVersionId ? ' · stale, reanalyze to use current criteria' : ''}
+        {currentPreferenceVersionId && candidate.analysis.preferenceVersionId !== currentPreferenceVersionId ? ' · unchanged criteria can reuse these findings; changed criteria need reanalysis' : ''}
       </p>}
       {!candidate.analysis && <p className="text-sm text-muted-foreground">No completed analysis for this evidence revision. Retry analysis when Ollama is available.</p>}
       {candidate.analysis?.findings.map((finding) => (

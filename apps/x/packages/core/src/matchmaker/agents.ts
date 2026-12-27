@@ -6,6 +6,7 @@ import {
   MatchmakerCandidateFactSchema,
   MatchmakerCandidateQuestionSchema,
   MatchmakerCandidateSchema,
+  MatchmakerCriterionSchema,
   MatchmakerPreferenceSuggestionSchema,
   MatchmakerStrategistCandidateSchema,
   MatchmakerStrategistRecommendationSchema,
@@ -40,6 +41,13 @@ const CandidateAnalysisOutputSchema = z.object({
   })),
   unansweredQuestions: z.array(z.string().min(1)),
   findings: MatchmakerCandidateAnalysisSchema.shape.findings,
+});
+
+const PreferenceAnalystOutputSchema = z.object({
+  additions: z.array(MatchmakerCriterionSchema),
+  updates: z.array(MatchmakerCriterionSchema),
+  rationale: z.string().min(1),
+  clarifyingQuestions: z.array(z.string().min(1)),
 });
 
 const MatchmakerModelStatusSchema = z.object({
@@ -126,7 +134,7 @@ async function generateStructured<T>(input: {
   return result.object;
 }
 
-export async function runMatchmakerPreferenceAnalyst(request: string): Promise<{
+export async function runMatchmakerPreferenceAnalyst(request: string, editableCriterionIds: string[] = []): Promise<{
   suggestion: MatchmakerPreferenceSuggestion;
   proposal?: MatchmakerPreferenceProposal;
   state: MatchmakerPreferenceState;
@@ -134,43 +142,58 @@ export async function runMatchmakerPreferenceAnalyst(request: string): Promise<{
   if (!request.trim()) throw new Error('Describe what you want to clarify or change first.');
   const state = preferencesStore.loadMatchmakerPreferenceState();
   const active = state.approvedVersions[state.approvedVersions.length - 1];
+  const editableIds = new Set(editableCriterionIds);
+  if (editableIds.size !== editableCriterionIds.length || editableCriterionIds.some((id) => !active.criteria.some((criterion) => criterion.id === id))) {
+    throw new Error('Select existing criteria from the current approved version before requesting edits.');
+  }
   const generatedSuggestion = await generateStructured({
     subUseCase: 'matchmaker_preference_analyst',
     system: [
       'You are the Preference Analyst for a private, local-first matchmaking workspace.',
-      'Help clarify the user’s stated partner preferences and propose explicit criteria changes.',
-      'Do not approve changes. Do not infer partner requirements from profile facts. Preserve criteria not implicated by the request.',
-      'Ask concise clarifying questions when the request is ambiguous. Return complete replacement criteria and a specific rationale.',
+      'Help clarify the user’s stated partner preferences and propose additions or explicitly requested edits.',
+      'Do not approve changes or infer partner requirements from profile facts.',
+      'Return only new criteria in additions, and only explicitly requested updates to existing criteria whose IDs appear in editableCriterionIds in updates. Preserve those IDs exactly.',
+      'Never return the full existing list, remove criteria, edit an unselected criterion, or add a duplicate of an existing criterion.',
+      'If a requested edit is not selected, ask the user to select it. Ask concise clarifying questions when the request is ambiguous.',
       'Deal-breakers are binary criteria, weighted criteria use integer weights 1–5, and flexible criteria include a plain-language flexibility.',
     ].join(' '),
     prompt: JSON.stringify({
       userRequest: request,
       profileFacts: state.profile.facts,
       activeVersion: active,
+      editableCriterionIds,
     }),
-    schema: MatchmakerPreferenceSuggestionSchema,
+    schema: PreferenceAnalystOutputSchema,
   });
 
-  const reusedIds = new Set<string>();
+  const updates = new Map<string, z.infer<typeof MatchmakerCriterionSchema>>();
+  for (const criterion of generatedSuggestion.updates) {
+    if (!editableIds.has(criterion.id) || updates.has(criterion.id)) {
+      throw new Error('Preference Analyst proposed an unselected or duplicate edit; select the criterion to edit and retry. No proposal was saved.');
+    }
+    if (!criterion.label.trim()) throw new Error('Preference Analyst returned an empty criterion; no proposal was saved.');
+    updates.set(criterion.id, criterion);
+  }
+  const criteria = active.criteria.map((criterion) => updates.get(criterion.id) ?? criterion);
+  const labels = new Set(criteria.map((criterion) => criterion.label.trim().replace(/\s+/g, ' ').toLowerCase()));
+  for (const criterion of generatedSuggestion.additions) {
+    const label = criterion.label.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!label || labels.has(label)) {
+      throw new Error('Preference Analyst returned an empty or duplicate criterion; select an existing criterion to edit it.');
+    }
+    labels.add(label);
+    criteria.push({ ...criterion, id: randomUUID() });
+  }
   const suggestion = MatchmakerPreferenceSuggestionSchema.parse({
-    ...generatedSuggestion,
-    criteria: generatedSuggestion.criteria.map((criterion) => {
-      const existing = active.criteria.find((current) =>
-        !reusedIds.has(current.id) && current.label === criterion.label && current.kind === criterion.kind,
-      );
-      if (!existing) return criterion;
-      reusedIds.add(existing.id);
-      return { ...criterion, id: existing.id };
-    }),
+    criteria,
+    rationale: generatedSuggestion.rationale,
+    clarifyingQuestions: generatedSuggestion.clarifyingQuestions,
   });
-
-  const ids = suggestion.criteria.map((criterion) => criterion.id);
-  if (new Set(ids).size !== ids.length) throw new Error('Preference Analyst returned duplicate criterion IDs; please retry.');
 
   const unchanged = JSON.stringify(suggestion.criteria) === JSON.stringify(active.criteria);
   if (unchanged) return { suggestion, state };
 
-  const nextState = preferencesStore.proposeMatchmakerPreferences(active.id, suggestion.criteria, suggestion.rationale);
+  const nextState = preferencesStore.proposeMatchmakerPreferences(active.id, suggestion.criteria, suggestion.rationale, { source: 'analyst', editableCriterionIds });
   const proposal = nextState.proposals[nextState.proposals.length - 1];
   return { suggestion, proposal, state: nextState };
 }
@@ -198,7 +221,8 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
       'You are the Candidate Analyst. Extract only claims supported by the supplied candidate profile.',
       'Always extract explicit profile attributes even when there are no approved criteria; criteria only determine findings.',
       'Every fact and finding must cite an exact, verbatim source excerpt. Never infer an answer from silence.',
-      'For each approved criterion, report alignment, possible friction, or unknown. Missing/ambiguous evidence is unknown, not a mismatch.',
+      'For each approved criterion, report alignment, possible friction, contradiction, or unknown.',
+      'Use contradiction only when the cited evidence clearly contradicts the criterion. Possible friction is not a confirmed contradiction. Missing or ambiguous evidence is unknown.',
       'Do not calculate or suggest a compatibility score. Do not use information outside the profile.',
     ].join(' '),
     prompt: JSON.stringify({ profile: candidate.originalProfile, approvedCriteria: active.criteria }),
@@ -217,7 +241,7 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
     if (!criterionIds.has(finding.criterionId) || findings.some((kept) => kept.criterionId === finding.criterionId)) continue;
     for (const excerpt of finding.evidenceExcerpts) requireEvidenceExcerpt(candidate.originalProfile, excerpt);
     if (finding.status !== 'unknown' && finding.evidenceExcerpts.length === 0) {
-      throw new Error('Candidate Analyst returned an alignment finding without cited evidence.');
+      throw new Error('Candidate Analyst returned a finding without cited evidence.');
     }
     findings.push(finding);
   }

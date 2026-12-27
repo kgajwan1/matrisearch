@@ -35,7 +35,11 @@ export function MatchmakerScreen() {
       {Object.entries(platforms).map(([name, url]) => <Button key={name} variant="outline" size="sm" disabled={opening} className="[-webkit-app-region:no-drag]" onClick={() => void openPlatform(url)}>Open {name}</Button>)}
     </header>
     {error && <p role="alert" className="px-4 py-1 text-destructive">{error}</p>}
-    {browserOpen ? <BrowserPane onClose={() => setBrowserOpen(false)} matchmakerAutoCapture /> : <MatchmakerAgentsPanel />}
-    <footer className="border-t border-border px-4 py-1 text-xs text-muted-foreground">Candidate text and source screenshots stay in the local Matchmaker store. Local Gemma interprets profile evidence; ranking is not connected yet.</footer>
+    {browserOpen && <BrowserPane onClose={() => setBrowserOpen(false)} matchmakerAutoCapture />}
+    {/* Hidden, not unmounted (2026-12-25): opening a profile must not discard unsaved drafts. */}
+    <div hidden={browserOpen} className={browserOpen ? undefined : 'contents'}>
+      <MatchmakerAgentsPanel active={!browserOpen} onOpenProfile={(url) => void openPlatform(url)} />
+    </div>
+    <footer className="border-t border-border px-4 py-1 text-xs text-muted-foreground">Candidate text and source screenshots stay in the local Matchmaker store. Local Gemma interprets profile evidence.</footer>
   </main>;
 }

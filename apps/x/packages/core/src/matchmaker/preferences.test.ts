@@ -131,4 +131,23 @@ describe('matchmaker preference engine', () => {
     ])).toThrow(/Flexibility is required/);
     expect(engine.loadMatchmakerPreferenceState().proposals).toEqual([]);
   });
+
+  it('enforces analyst edit scope both when saving and approving', async () => {
+    const engine = await loadPreferences();
+    const first = engine.proposeMatchmakerPreferences('preferences-0', criteria).proposals[0];
+    engine.approveMatchmakerPreferenceProposal(first.id);
+    const base = engine.getApprovedPreferenceVersion();
+    const opts = { source: 'analyst' as const, editableCriterionIds: ['shared-values'] };
+    const edited = criteria.map((criterion) => criterion.id === 'shared-values' && criterion.kind === 'weighted' ? { ...criterion, weight: 4 } : criterion);
+    expect(() => engine.proposeMatchmakerPreferences(base.id, edited.slice(1), undefined, opts)).toThrow(/remove or reorder/);
+    expect(() => engine.proposeMatchmakerPreferences(base.id, [{ ...criteria[0], label: 'Changed' }, ...edited.slice(1)], undefined, opts)).toThrow(/not selected/);
+    const proposed = engine.proposeMatchmakerPreferences(base.id, [...edited, { id: 'new', label: 'Enjoys hiking', kind: 'weighted', weight: 3 }], undefined, opts);
+    const pending = proposed.proposals.at(-1)!;
+    const file = path.join(tmpDir, 'config', 'matchmaker-preferences.json');
+    const disk = JSON.parse(await fs.readFile(file, 'utf8'));
+    disk.proposals.at(-1).criteria[0].label = 'Changed after saving';
+    await fs.writeFile(file, JSON.stringify(disk));
+    expect(() => engine.approveMatchmakerPreferenceProposal(pending.id)).toThrow(/not selected/);
+    expect(engine.getApprovedPreferenceVersion().criteria).toEqual(criteria);
+  });
 });

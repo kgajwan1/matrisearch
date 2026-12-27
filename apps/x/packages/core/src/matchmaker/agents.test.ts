@@ -80,27 +80,79 @@ describe('Matchmaker agents', () => {
     await expect(agents.runMatchmakerStrategist([])).resolves.toEqual({ nextCandidateId: null, comparisons: [] });
   });
 
-  it('saves Preference Analyst output as a proposal without approving it', async () => {
+  it('adds criteria and changes only explicitly selected criteria without approving them', async () => {
     const preferences = await import('./preferences.js');
-    const originalCriteria = [{ id: 'nearby', label: 'Lives nearby', kind: 'weighted' as const, weight: 2 }];
+    const originalCriteria = [
+      { id: 'nearby', label: 'Lives nearby', kind: 'weighted' as const, weight: 2 },
+      { id: 'smoking', label: 'Does not smoke', kind: 'deal-breaker' as const },
+    ];
     const firstProposal = preferences.proposeMatchmakerPreferences('preferences-0', originalCriteria).proposals[0];
     preferences.approveMatchmakerPreferenceProposal(firstProposal.id);
     const activeVersion = preferences.getApprovedPreferenceVersion();
     mocks.generated = {
-      criteria: [{ id: 'generated-id', label: 'Lives nearby', kind: 'weighted', weight: 4 }],
+      additions: [{ id: 'generated-id', label: 'Enjoys hiking', kind: 'weighted', weight: 3 }],
+      updates: [{ id: 'nearby', label: 'Lives nearby', kind: 'weighted', weight: 4 }],
       rationale: 'Prioritize proximity while keeping it weighted.',
       clarifyingQuestions: ['How close is nearby?'],
     };
     const agents = await loadAgents();
 
-    const result = await agents.runMatchmakerPreferenceAnalyst('Living nearby matters more.');
+    const result = await agents.runMatchmakerPreferenceAnalyst('Living nearby matters more, and I like hiking.', ['nearby']);
 
-    expect(result.proposal).toMatchObject({ status: 'proposed', baseVersionId: activeVersion.id });
-    expect(result.proposal?.criteria).toEqual([{ id: 'nearby', label: 'Lives nearby', kind: 'weighted', weight: 4 }]);
+    expect(result.proposal).toMatchObject({ status: 'proposed', baseVersionId: activeVersion.id, source: 'analyst', editableCriterionIds: ['nearby'] });
+    expect(result.proposal?.criteria).toEqual([
+      { id: 'nearby', label: 'Lives nearby', kind: 'weighted', weight: 4 },
+      originalCriteria[1],
+      { id: expect.any(String), label: 'Enjoys hiking', kind: 'weighted', weight: 3 },
+    ]);
+    expect(result.proposal?.criteria[2].id).not.toBe('generated-id');
     expect(result.state.approvedVersions).toHaveLength(2);
     expect(result.state.approvedVersions[1].criteria).toEqual(originalCriteria);
     expect(result.state.proposals).toHaveLength(2);
     expect(mocks.generateObjectSafe).toHaveBeenCalledOnce();
+    if (!result.proposal) throw new Error('Expected an analyst proposal');
+    expect(preferences.approveMatchmakerPreferenceProposal(result.proposal.id).approvedVersions.at(-1)?.criteria).toEqual(result.proposal.criteria);
+  });
+
+  it('rejects unselected edits and duplicate additions without saving a proposal', async () => {
+    const preferences = await import('./preferences.js');
+    const initial = preferences.proposeMatchmakerPreferences('preferences-0', [{ id: 'nearby', label: 'Lives nearby', kind: 'weighted', weight: 2 }]).proposals[0];
+    preferences.approveMatchmakerPreferenceProposal(initial.id);
+    const agents = await loadAgents();
+    mocks.generated = {
+      additions: [], updates: [{ id: 'nearby', label: 'Lives nearby', kind: 'weighted', weight: 5 }],
+      rationale: 'Changed proximity.', clarifyingQuestions: [],
+    };
+    await expect(agents.runMatchmakerPreferenceAnalyst('Add another preference.')).rejects.toThrow(/unselected/);
+    mocks.generated = {
+      additions: [{ id: 'new', label: '  LIVES nearby  ', kind: 'weighted', weight: 4 }], updates: [],
+      rationale: 'Add proximity.', clarifyingQuestions: [],
+    };
+    await expect(agents.runMatchmakerPreferenceAnalyst('Add a preference.')).rejects.toThrow(/duplicate criterion/);
+    await expect(agents.runMatchmakerPreferenceAnalyst('Update it.', ['missing'])).rejects.toThrow(/current approved version/);
+    expect(preferences.loadMatchmakerPreferenceState().proposals).toHaveLength(1);
+    expect(preferences.getApprovedPreferenceVersion().criteria[0]).toMatchObject({ weight: 2 });
+  });
+
+  it('adds new criteria by default without replacing any approved criteria', async () => {
+    const preferences = await import('./preferences.js');
+    const original = [
+      { id: 'location', label: 'Lives nearby', kind: 'weighted' as const, weight: 3 },
+      { id: 'smoking', label: 'Does not smoke', kind: 'deal-breaker' as const },
+    ];
+    const initial = preferences.proposeMatchmakerPreferences('preferences-0', original).proposals[0];
+    preferences.approveMatchmakerPreferenceProposal(initial.id);
+    mocks.generated = {
+      additions: [{ id: 'model-id', label: 'Enjoys hiking', kind: 'weighted', weight: 2 }], updates: [],
+      rationale: 'Add a hobby.', clarifyingQuestions: [],
+    };
+    const agents = await loadAgents();
+    const result = await agents.runMatchmakerPreferenceAnalyst('Add that I prefer hiking.');
+    expect(result.proposal).toMatchObject({ source: 'analyst', editableCriterionIds: [] });
+    expect(result.proposal?.criteria).toEqual([...original, { id: expect.any(String), label: 'Enjoys hiking', kind: 'weighted', weight: 2 }]);
+    expect(preferences.getApprovedPreferenceVersion().criteria).toEqual(original);
+    if (!result.proposal) throw new Error('Expected an analyst proposal');
+    expect(preferences.approveMatchmakerPreferenceProposal(result.proposal.id).approvedVersions.at(-1)?.criteria).toEqual(result.proposal.criteria);
   });
 
   it('stores sourced analysis and refuses to save unsupported excerpts', async () => {
@@ -299,6 +351,21 @@ describe('Matchmaker agents', () => {
     }]);
     expect(result.candidate.analysis?.preferenceVersionId).toBe(activeVersion.id);
     expect(result.candidate.unansweredQuestions[0].question).toBe('Does the candidate smoke?');
+  });
+
+  it('stores an explicitly cited contradiction and rejects an unsupported one', async () => {
+    const preferences = await import('./preferences.js');
+    const proposal = preferences.proposeMatchmakerPreferences('preferences-0', [{ id: 'smoker', label: 'Does not smoke', kind: 'deal-breaker' }]).proposals[0];
+    preferences.approveMatchmakerPreferenceProposal(proposal.id);
+    const candidates = await import('./candidates.js');
+    const candidate = candidates.createMatchmakerCandidate({ originalProfile: 'I smoke.', source: { kind: 'manual', label: 'User entry' } });
+    const agents = await loadAgents();
+    mocks.generated = { facts: [], unansweredQuestions: [], findings: [{ criterionId: 'smoker', status: 'contradiction', explanation: 'The profile states they smoke.', evidenceExcerpts: ['I smoke.'] }] };
+    const result = await agents.runMatchmakerCandidateAnalyst(candidate.id);
+    expect(result.analysis.findings[0]).toMatchObject({ status: 'contradiction', evidenceExcerpts: ['I smoke.'] });
+    mocks.generated = { facts: [], unansweredQuestions: [], findings: [{ criterionId: 'smoker', status: 'contradiction', explanation: 'Unsupported.', evidenceExcerpts: [] }] };
+    await expect(agents.runMatchmakerCandidateAnalyst(candidate.id)).rejects.toThrow(/without cited evidence/);
+    expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(result.candidate.evidenceRevision);
   });
 
   it('lets the Strategist compare engine results without generating scores', async () => {

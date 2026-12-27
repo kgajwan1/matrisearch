@@ -64,21 +64,47 @@ export function saveMatchmakerProfileFacts(facts: MatchmakerProfileFact[]): Matc
   return writeState(state);
 }
 
+function validateAnalystProposal(
+  base: MatchmakerCriterion[],
+  criteria: MatchmakerCriterion[],
+  editableCriterionIds: string[],
+): void {
+  const editable = new Set(editableCriterionIds);
+  if (editable.size !== editableCriterionIds.length || editableCriterionIds.some((id) => !base.some((item) => item.id === id))) {
+    throw new Error('Analyst edit selection contains duplicate or unknown criteria.');
+  }
+  if (new Set(criteria.map((criterion) => criterion.id)).size !== criteria.length) {
+    throw new Error('Analyst proposal contains duplicate criterion IDs.');
+  }
+  for (const [index, previous] of base.entries()) {
+    const next = criteria[index];
+    if (!next || next.id !== previous.id) throw new Error('Analyst proposals cannot remove or reorder existing criteria.');
+    if (!editable.has(previous.id) && JSON.stringify(next) !== JSON.stringify(previous)) {
+      throw new Error('Analyst proposal changes a criterion that was not selected for editing.');
+    }
+  }
+}
+
 export function proposeMatchmakerPreferences(
   baseVersionId: string,
   criteria: MatchmakerCriterion[],
   rationale?: string,
+  options?: { source: 'analyst'; editableCriterionIds: string[] },
 ): MatchmakerPreferenceState {
   const state = readState();
-  if (!state.approvedVersions.some((version) => version.id === baseVersionId)) {
+  const base = state.approvedVersions.find((version) => version.id === baseVersionId);
+  if (!base) {
     throw new Error(`Approved preference version not found: ${baseVersionId}`);
   }
   const validatedCriteria = criteria.map((criterion) => MatchmakerCriterionSchema.parse(criterion));
+  if (options) validateAnalystProposal(base.criteria, validatedCriteria, options.editableCriterionIds);
   state.proposals.push({
     id: randomUUID(),
     baseVersionId,
     createdAt: new Date().toISOString(),
     criteria: validatedCriteria,
+    source: options?.source ?? 'manual',
+    ...(options ? { editableCriterionIds: options.editableCriterionIds } : {}),
     ...(rationale === undefined ? {} : { rationale }),
     status: 'proposed',
   });
@@ -94,6 +120,9 @@ export function approveMatchmakerPreferenceProposal(proposalId: string): Matchma
   const previous = currentVersion(state);
   if (proposal.baseVersionId !== previous.id) {
     throw new Error('Preference proposal is based on an outdated approved version');
+  }
+  if (proposal.source === 'analyst') {
+    validateAnalystProposal(previous.criteria, proposal.criteria, proposal.editableCriterionIds ?? []);
   }
 
   const resolvedAt = new Date().toISOString();
