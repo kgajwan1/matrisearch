@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   MatchmakerCandidate,
   MatchmakerCandidateStore,
@@ -14,8 +14,11 @@ import { Button, TextButton } from '@/components/kit/button';
 import { Card } from '@/components/kit/card';
 import { Checkbox, Input, NativeSelect } from '@/components/kit/input';
 import { Page, SectionTitle } from '@/components/kit/page';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/kit/tabs';
 import { Textarea } from '@/components/kit/textarea';
 import { SettingsDialog } from '@/components/settings-dialog';
+import { Pager } from './pagination';
+import { usePagination } from './use-pagination';
 import { PREFERENCE_IMPORTANCE, PREFERENCE_SUGGESTIONS, preferenceImportanceLabel } from './preference-suggestions';
 
 const MATCHMAKER_INTAKE_SOURCES = {
@@ -24,7 +27,20 @@ const MATCHMAKER_INTAKE_SOURCES = {
   shaadi: 'Shaadi.com',
 } as const;
 
+const MATCHMAKER_PAGES = {
+  rankings: 'Rankings',
+  profile: 'Your profile',
+  preferences: 'Preferences',
+  review: 'Candidate review',
+  saved: 'Saved profiles',
+} as const;
+
+type MatchmakerPage = keyof typeof MATCHMAKER_PAGES;
 type MatchmakerIntakeSource = keyof typeof MATCHMAKER_INTAKE_SOURCES;
+
+function isMatchmakerPage(value: string): value is MatchmakerPage {
+  return Object.prototype.hasOwnProperty.call(MATCHMAKER_PAGES, value);
+}
 
 function isMatchmakerIntakeSource(value: string): value is MatchmakerIntakeSource {
   return Object.prototype.hasOwnProperty.call(MATCHMAKER_INTAKE_SOURCES, value);
@@ -58,7 +74,7 @@ function CandidateScreenshotPreview({ candidate }: { candidate: MatchmakerCandid
     }
     setExpanded((visible) => !visible);
   }
-  return <div className="w-full space-y-2">
+  return <div className={expanded ? 'w-full space-y-2' : undefined}>
     <Button variant="outline" size="sm" aria-expanded={expanded} onClick={() => void toggleImages()}>
       {expanded ? 'Hide photos and source screenshot' : 'View photos and source screenshot'}
     </Button>
@@ -148,7 +164,30 @@ function CandidateName({ candidate, onOpenProfile }: { candidate: MatchmakerCand
     : <>{name}</>;
 }
 
+function ModelStatusCard({ model, onRefresh }: {
+  model: { ready: boolean; model?: string; message?: string } | null;
+  onRefresh: () => void;
+}) {
+  return <Card size="md" tone={model?.ready ? 'success' : 'warning'} className="space-y-3">
+    <div>
+      <SectionTitle size="sm">Ollama model</SectionTitle>
+      <p className="text-sm text-muted-foreground">
+        {model?.ready ? `Configured for ${model.model} via local Ollama.` : model?.message ?? 'Checking the selected model…'}
+      </p>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <SettingsDialog defaultTab="models">
+        <Button variant="outline" size="sm">Configure Ollama Gemma</Button>
+      </SettingsDialog>
+      <Button variant="outline" size="sm" onClick={onRefresh}>Refresh model configuration</Button>
+    </div>
+  </Card>;
+}
+
 export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpenProfile: (url: string) => void; active?: boolean }) {
+  const [page, setPage] = useState<MatchmakerPage>('rankings');
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollPositions = useRef<Record<MatchmakerPage, number>>({ rankings: 0, profile: 0, preferences: 0, review: 0, saved: 0 });
   const [model, setModel] = useState<{ ready: boolean; model?: string; message?: string } | null>(null);
   const [preferences, setPreferences] = useState<MatchmakerPreferenceState | null>(null);
   const [profileFacts, setProfileFacts] = useState<MatchmakerProfileFact[]>([]);
@@ -179,6 +218,27 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [importProgress, setImportProgress] = useState<{ completed: number; total: number; fileName: string } | null>(null);
   const [importSummary, setImportSummary] = useState<{ imported: number; skipped: number; failures: Array<{ fileName: string; error: string }> } | null>(null);
+
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollPositions.current[page];
+  }, [page]);
+
+  function navigateTo(next: MatchmakerPage) {
+    if (next === page) return;
+    if (scrollRef.current) scrollPositions.current[page] = scrollRef.current.scrollTop;
+    setPage(next);
+  }
+
+  function selectCandidate(candidate: MatchmakerCandidate) {
+    setCandidateError('');
+    setSelectedCandidateId(candidate.id);
+    setCandidateProfile(candidate.originalProfile);
+    setCandidateSource(isMatchmakerIntakeSource(candidate.source.kind) ? candidate.source.kind : 'manual');
+    setCandidateSourceReference(candidate.source.reference ?? '');
+    setSelectedCandidate(candidate);
+    scrollPositions.current.review = 0;
+    navigateTo('review');
+  }
 
   useEffect(() => {
     let active = true;
@@ -367,6 +427,8 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
       if (selectedCandidateId === candidateId) {
         setSelectedCandidateId(null);
         setSelectedCandidate(null);
+        setCandidateProfile('');
+        setCandidateSourceReference('');
       }
     } catch (error) {
       setCandidateError(errorMessage(error));
@@ -439,37 +501,38 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
   }
 
   const pendingAnalysis = rankings.filter((result) => result.needsAnalysis).length;
+  const rankingPages = usePagination(rankings);
+  const savedPages = usePagination(candidateStore?.candidates ?? []);
+  const scrollToTop = () => { if (scrollRef.current) scrollRef.current.scrollTop = 0; };
+  const rankingPager = (label: string) => <Pager label={label} pagination={rankingPages} onChange={scrollToTop} />;
+  const savedPager = (label: string) => <Pager label={label} pagination={savedPages} onChange={scrollToTop} />;
 
   return (
-    <Page title="Matchmaker" description="Your saved profiles, source evidence, and compatibility against your approved criteria." width="narrow">
-      <div className="space-y-5">
+    <Tabs value={page} onValueChange={(next) => { if (isMatchmakerPage(next)) navigateTo(next); }} className="flex h-full min-h-0 flex-1 flex-col">
+      <Page title="Matchmaker" description="Your saved profiles, source evidence, and compatibility against your approved criteria." width="narrow" scrollRef={scrollRef} tabs={
+        <TabsList size="sm" aria-label="Matchmaker pages">
+          {Object.entries(MATCHMAKER_PAGES).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
+        </TabsList>
+      }>
+        {loadError && <p role="alert" className="mb-4 text-sm text-destructive">Could not load Matchmaker data: {loadError}</p>}
+        {candidateError && <p role="alert" className="mb-4 text-sm text-destructive">{candidateError}</p>}
 
-        <Card size="md" tone={model?.ready ? 'success' : 'warning'} className="space-y-3">
-          <div>
-            <SectionTitle size="sm">Ollama model</SectionTitle>
-            <p className="text-sm text-muted-foreground">
-              {model?.ready ? `Configured for ${model.model} via local Ollama.` : model?.message ?? 'Checking the selected model…'}
-            </p>
-          </div>
-          <SettingsDialog defaultTab="models">
-            <Button variant="outline" size="sm">Configure Ollama Gemma</Button>
-          </SettingsDialog>
-          <Button variant="outline" size="sm" onClick={() => void refreshModelStatus()}>Refresh model configuration</Button>
-        </Card>
-
-        {loadError && <p role="alert" className="text-sm text-destructive">Could not load Matchmaker data: {loadError}</p>}
-
+        <TabsContent value="rankings" keepMounted hidden={page !== 'rankings'} className="space-y-5">
         <Card size="lg" className="space-y-3">
           <SectionTitle size="sm">Compatibility rankings</SectionTitle>
           <p className="text-sm text-muted-foreground">Scores use your weighted preferences and how often each has evidence across saved profiles. Unknown preferences count as unmet. Only eligible profiles are ranked; these results are not yet saved as assessment history.</p>
           {rankingError && <p role="alert" className="text-sm text-destructive">Could not calculate rankings: {rankingError}</p>}
           {rankings.some((result) => result.provisional) && <p role="status" className="text-sm">Scores are provisional: {pendingAnalysis} of {rankings.length} profiles need analysis against your current weighted preferences. Until then, a new or reworded preference counts for little or nothing.</p>}
           {!rankingError && rankings.length === 0 && <p className="text-sm text-muted-foreground">Save and analyze profiles to see compatibility.</p>}
-          {rankings.map((result, index) => {
+          {rankingPager('Rankings pagination, top')}
+          {rankingPages.visible.map((result, index) => {
             const candidate = candidateStore?.candidates.find((item) => item.id === result.candidateId);
             if (!candidate) return null;
             return <Card key={result.candidateId} size="sm" className="space-y-1">
-              <p className="text-sm font-medium">{result.eligibility === 'eligible' && result.score !== null ? `#${index + 1} · ` : ''}<CandidateName candidate={candidate} onOpenProfile={onOpenProfile} /> · {result.eligibility.replaceAll('-', ' ')}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">{result.eligibility === 'eligible' && result.score !== null ? `#${rankingPages.start + index + 1} · ` : ''}<CandidateName candidate={candidate} onOpenProfile={onOpenProfile} /> · {result.eligibility.replaceAll('-', ' ')}</p>
+                <Button variant="outline" size="sm" disabled={busy || importing} aria-label={`Review ${candidate.displayName ?? `profile ${candidate.id}`}`} onClick={() => selectCandidate(candidate)}>Review</Button>
+              </div>
               <p className="text-sm">{result.score === null ? 'Score unavailable' : `${result.score}/100${result.provisional ? ' (provisional)' : ''}`}{result.needsAnalysis ? ' · Needs analysis' : ''} · Evidence coverage: {result.evidenceCoverage.known}/{result.evidenceCoverage.total} weighted preferences</p>
               <details className="text-sm">
                 <summary className="cursor-pointer">Why this result?</summary>
@@ -482,8 +545,16 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
               </details>
             </Card>;
           })}
+          {rankingPager('Rankings pagination, bottom')}
         </Card>
 
+        <Card size="lg" tone="info" className="space-y-1">
+          <SectionTitle size="sm">Matchmaking Strategist</SectionTitle>
+          <p className="text-sm text-muted-foreground">The strategist accepts Compatibility Engine results only. Its comparison workflow is not connected yet.</p>
+        </Card>
+        </TabsContent>
+
+        <TabsContent value="profile" keepMounted hidden={page !== 'profile'} className="space-y-5">
         <Card size="lg" className="space-y-4">
           <div>
             <SectionTitle size="sm">Your profile</SectionTitle>
@@ -500,7 +571,10 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
           </div>
           {profileError && <p role="alert" className="text-sm text-destructive">Could not save profile: {profileError}</p>}
         </Card>
+        </TabsContent>
 
+        <TabsContent value="preferences" keepMounted hidden={page !== 'preferences'} className="space-y-5">
+        {page === 'preferences' && <ModelStatusCard model={model} onRefresh={() => void refreshModelStatus()} />}
         <Card size="lg" className="space-y-4">
           <div>
             <SectionTitle size="sm">Preferences</SectionTitle>
@@ -600,7 +674,10 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
             </Card>
           ))}
         </Card>
+        </TabsContent>
 
+        <TabsContent value="review" keepMounted hidden={page !== 'review'} className="space-y-5">
+        {page === 'review' && <ModelStatusCard model={model} onRefresh={() => void refreshModelStatus()} />}
         <Card size="lg" className="space-y-4">
           <div>
             <SectionTitle size="sm">Candidate Analyst</SectionTitle>
@@ -647,12 +724,10 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
             <Button variant="outline" disabled={busy || importing} onClick={() => void importScreenshots()}>
               {importing ? 'Importing screenshots…' : 'Import profile screenshots'}
             </Button>
-            <Button variant="outline" disabled={busy || importing} onClick={() => void updateNames()}>Update names</Button>
             <span className="text-xs text-muted-foreground">{jeevansathiShareLink
               ? 'Share link recognized: choose one PNG of that profile. Its text is read on this device with OCR.'
               : 'Choose multiple PNGs; the picker opens in Downloads/Matchmaker. Text is read on this device with OCR, and the site is taken from each file name.'}{!jeevansathiShareLink && candidateSource === 'jeevansathi' ? " For a screenshot from Jeevansathi Matches, paste that profile's share link in the share-link box first." : ''}</span>
           </div>
-          {namesSummary && <p role="status" className="text-sm">{namesSummary}</p>}
           {importProgress && <p role="status" className="text-sm text-muted-foreground">Importing {importProgress.completed} of {importProgress.total}: {importProgress.fileName}</p>}
           {importSummary && <div role="status" className="space-y-1 text-sm">
             <p>Screenshot import finished: {importSummary.imported} added, {importSummary.skipped} already saved, {importSummary.failures.length} failed.</p>
@@ -674,53 +749,62 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
               ? selectedCandidate?.analysis ? 'Retry candidate analysis' : 'Analyze candidate'
               : 'Save profile and analyze'}
           </Button>
-          {candidateError && <p role="alert" className="text-sm text-destructive">{candidateError}</p>}
           {selectedCandidate && <CandidateAnalysis candidate={selectedCandidate} currentPreferenceVersionId={currentPreferences?.id} correctionDrafts={correctionDrafts} onCorrectionDraftChange={(factId, value) => setCorrectionDrafts((drafts) => ({ ...drafts, [factId]: value }))} onCorrectFact={(factId, value) => correctFact(factId, value)} />}
-          {candidateStore && candidateStore.candidates.length > 0 && <div className="space-y-2">
-            <SectionTitle as="h3" size="sm">Saved candidate profiles</SectionTitle>
-            {candidateStore.candidates.map((candidate) => (
-              <Card key={candidate.id} size="sm" className="flex flex-wrap items-start gap-3">
-                <CandidateScreenshotPreview candidate={candidate} />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="text-base font-medium"><CandidateName candidate={candidate} onOpenProfile={onOpenProfile} /></p>
-                  <p className="line-clamp-3 whitespace-pre-line text-sm">{candidate.originalProfile}</p>
-                  <details className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => navigateTo('saved')}>View saved profiles</Button>
+        </Card>
+        </TabsContent>
+
+        <TabsContent value="saved" keepMounted hidden={page !== 'saved'} className="space-y-5">
+        <Card size="lg" className="space-y-4">
+          <div>
+            <SectionTitle size="sm">Saved candidate profiles</SectionTitle>
+            <p className="text-sm text-muted-foreground">Open a profile to review its evidence, or view its saved photos and source screenshot.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => navigateTo('review')}>Add or import profiles</Button>
+            <Button variant="outline" size="sm" disabled={busy || importing || !candidateStore?.candidates.length} onClick={() => void updateNames()}>Update names</Button>
+          </div>
+          {namesSummary && <p role="status" className="text-sm">{namesSummary}</p>}
+          {candidateStore?.candidates.length === 0 && <p className="text-sm text-muted-foreground">No saved profiles yet.</p>}
+          {savedPager('Saved profiles pagination, top')}
+          {savedPages.total > 0 && <div className="space-y-2">
+            {savedPages.visible.map((candidate) => (
+              <Card key={candidate.id} size="sm" className="space-y-1">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium"><CandidateName candidate={candidate} onOpenProfile={onOpenProfile} /></p>
+                    <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                      {candidate.source.label}{candidate.source.reference ? ` · ${candidate.source.reference}` : ''}
+                    </p>
+                    {!candidateProfileUrl(candidate) && <p className="text-xs text-muted-foreground">No direct profile link saved.</p>}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" disabled={busy || importing} onClick={() => selectCandidate(candidate)}>{candidate.analysis ? 'Select to review' : 'Select to analyze'}</Button>
+                    {confirmDeleteId === candidate.id ? (
+                      <>
+                        <Button variant="destructive" size="sm" disabled={busy || importing} onClick={() => void deleteCandidate(candidate.id)}>Confirm delete</Button>
+                        <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmDeleteId(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <Button variant="outline" size="sm" disabled={busy || importing} onClick={() => setConfirmDeleteId(candidate.id)}>Delete</Button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <details className="text-xs open:w-full">
                     <summary className="cursor-pointer text-muted-foreground">Read full captured profile</summary>
                     <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-sans text-xs">{candidate.originalProfile}</pre>
                   </details>
-                  <p className="text-xs text-muted-foreground">
-                    {candidate.source.label}{candidate.source.reference ? ` · ${candidate.source.reference}` : ''}
-                  </p>
-                  {!candidateProfileUrl(candidate) && <p className="text-xs text-muted-foreground">No direct profile link saved.</p>}
+                  <CandidateScreenshotPreview candidate={candidate} />
                 </div>
-                <Button variant="outline" size="sm" disabled={busy} onClick={() => {
-                  setSelectedCandidateId(candidate.id);
-                  setCandidateProfile(candidate.originalProfile);
-                  setCandidateSource(isMatchmakerIntakeSource(candidate.source.kind)
-                    ? candidate.source.kind
-                    : 'manual');
-                  setCandidateSourceReference(candidate.source.reference ?? '');
-                  setSelectedCandidate(candidate);
-                }}>{candidate.analysis ? 'Select to review' : 'Select to analyze'}</Button>
-                {confirmDeleteId === candidate.id ? (
-                  <>
-                    <Button variant="destructive" size="sm" disabled={busy} onClick={() => void deleteCandidate(candidate.id)}>Confirm delete</Button>
-                    <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmDeleteId(null)}>Cancel</Button>
-                  </>
-                ) : (
-                  <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmDeleteId(candidate.id)}>Delete</Button>
-                )}
               </Card>
             ))}
           </div>}
+          {savedPager('Saved profiles pagination, bottom')}
         </Card>
-
-        <Card size="lg" tone="info" className="space-y-1">
-          <SectionTitle size="sm">Matchmaking Strategist</SectionTitle>
-          <p className="text-sm text-muted-foreground">The strategist accepts Compatibility Engine results only. Its comparison workflow is not connected yet.</p>
-        </Card>
-      </div>
-    </Page>
+        </TabsContent>
+      </Page>
+    </Tabs>
   );
 }
 
