@@ -3,6 +3,8 @@
 // tall full-page captures. Vision only returns text that is in the pixels.
 // usage: matchmaker-ocr <png>   -> JSON {width,height,lines:[{x,y,text}]}
 // x,y are the top-left of each line in image pixels (y grows downward).
+// 2026-12-27: matchmaker-ocr --faces <image>  -> JSON [{x,y,width,height}]
+// normalised 0..1 from the top-left, used to crop photos for the rating model.
 import Foundation
 import Vision
 import AppKit
@@ -10,11 +12,28 @@ import AppKit
 struct Line: Encodable { let x: Int; let y: Int; let text: String; let tile: Int }
 struct Output: Encodable { let width: Int; let height: Int; let lines: [Line] }
 
+let wantsFaces = CommandLine.arguments.count > 2 && CommandLine.arguments[1] == "--faces"
+
 guard CommandLine.arguments.count > 1,
-      let img = NSImage(contentsOfFile: CommandLine.arguments[1]),
+      let img = NSImage(contentsOfFile: CommandLine.arguments[wantsFaces ? 2 : 1]),
       let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
   FileHandle.standardError.write("cannot load image\n".data(using: .utf8)!)
   exit(1)
+}
+
+if wantsFaces {
+  struct Face: Encodable { let x: Double; let y: Double; let width: Double; let height: Double }
+  let request = VNDetectFaceRectanglesRequest()
+  do { try VNImageRequestHandler(cgImage: cg).perform([request]) } catch {
+    FileHandle.standardError.write("face detection failed: \(error)\n".data(using: .utf8)!)
+    exit(2)
+  }
+  let faces = (request.results ?? []).map { observation -> Face in
+    let box = observation.boundingBox // origin bottom-left
+    return Face(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
+  }
+  FileHandle.standardOutput.write(try JSONEncoder().encode(faces))
+  exit(0)
 }
 
 let width = cg.width, height = cg.height

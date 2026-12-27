@@ -63,11 +63,12 @@ import { checkRecommendationUpdate, markRecommendationSeen, resolveRecommendatio
 import { captureProviderConnected, captureProviderDisconnected } from '@x/core/dist/analytics/model-providers.js';
 import { getDefaultModelAndProvider } from '@x/core/dist/models/defaults.js';
 import * as matchmakerAgents from '@x/core/dist/matchmaker/agents.js';
+import * as matchmakerRatings from '@x/core/dist/matchmaker/attractiveness.js';
 import * as matchmakerCandidates from '@x/core/dist/matchmaker/candidates.js';
 import * as matchmakerPreferences from '@x/core/dist/matchmaker/preferences.js';
 import { matchmakerJeevansathiShareIdentity, matchmakerJeevansathiShareReference, matchmakerJeevansathiViewerReference, matchmakerProfileId, matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from '@x/shared/dist/matchmaker.js';
 import { matchmakerCandidateNameFromText } from '@x/shared/dist/matchmaker-ocr.js';
-import { matchmakerOcrAvailable, ocrMatchmakerProfile } from './matchmaker-ocr.js';
+import { detectMatchmakerFaces, matchmakerOcrAvailable, ocrMatchmakerProfile } from './matchmaker-ocr.js';
 import { browserViewManager } from './browser/view.js';
 import { isSignedIn } from '@x/core/dist/account/account.js';
 import type { IModelConfigRepo } from '@x/core/dist/models/repo.js';
@@ -1841,6 +1842,42 @@ export function setupIpcHandlers() {
           blurred: photo.blurred,
         })),
       };
+    },
+    'matchmaker:ratings:get': async () => matchmakerRatings.getMatchmakerRatingState(),
+    'matchmaker:ratings:getPhoto': async (_event, args) => {
+      const photo = matchmakerRatings.loadMatchmakerRatingPhoto(args.photoId);
+      return {
+        dataUrl: `data:${photo.mimeType};base64,${Buffer.from(photo.bytes).toString('base64')}`,
+        faces: args.withFaces ? await detectMatchmakerFaces(photo.file) : [],
+      };
+    },
+    'matchmaker:ratings:set': async (_event, args) => {
+      matchmakerRatings.setMatchmakerPhotoRating(args.photoId, args.rating);
+      return matchmakerRatings.getMatchmakerRatingState();
+    },
+    'matchmaker:ratings:addPhotos': async (event, args) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const options: Electron.OpenDialogOptions = {
+        title: args.onePerson ? 'Add photos of one person (adults only)' : 'Add photos of different people (adults only)',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Photos', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+      };
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      const addedIds = result.canceled ? [] : matchmakerRatings.addMatchmakerRatingPhotos(result.filePaths, args.onePerson);
+      return { state: matchmakerRatings.getMatchmakerRatingState(), addedIds };
+    },
+    'matchmaker:ratings:remove': async (_event, args) => {
+      matchmakerRatings.removeMatchmakerRatingPhoto(args.photoId);
+      return matchmakerRatings.getMatchmakerRatingState();
+    },
+    'matchmaker:ratings:saveEmbedding': async (_event, args) => {
+      matchmakerRatings.saveMatchmakerPhotoEmbedding(args.photoId, args.vector);
+      return { ok: true };
+    },
+    'matchmaker:ratings:getSamples': async () => ({ samples: matchmakerRatings.getMatchmakerRatingSamples() }),
+    'matchmaker:ratings:saveModel': async (_event, args) => {
+      matchmakerRatings.saveMatchmakerRatingModel(args.model);
+      return matchmakerRatings.getMatchmakerRatingState();
     },
     'matchmaker:candidates:create': async (_event, args) => {
       return matchmakerCandidates.createMatchmakerCandidate(args);

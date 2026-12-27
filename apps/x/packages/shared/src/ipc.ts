@@ -36,6 +36,7 @@ import {
   MatchmakerStrategistCandidateSchema,
   MatchmakerStrategistRecommendationSchema,
 } from './matchmaker.js';
+import { MatchmakerEmbeddingSchema, MatchmakerRatingModelSchema, MatchmakerRatingSampleSchema, MatchmakerRatingSchema, MatchmakerRatingStateSchema } from './matchmaker-attractiveness.js';
 import { ZListToolkitsResponse } from './composio.js';
 import { AutoRouteDecision, AutoRouteRequest } from './auto-route.js';
 import { FindRequest, FindResult } from './find.js';
@@ -1291,6 +1292,40 @@ export const ipcSchemas = {
   'matchmaker:candidates:getPhotos': {
     req: z.object({ candidateId: z.string().min(1) }),
     res: z.object({ photos: z.array(z.object({ dataUrl: z.string(), blurred: z.boolean() })) }),
+  },
+  // 2026-12-27: the user's own photo ratings and the local model trained on them.
+  'matchmaker:ratings:get': {
+    req: z.null(),
+    res: MatchmakerRatingStateSchema,
+  },
+  'matchmaker:ratings:getPhoto': {
+    req: z.object({ photoId: z.string().min(1), withFaces: z.boolean().optional() }),
+    res: z.object({ dataUrl: z.string(), faces: z.array(z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })) }),
+  },
+  'matchmaker:ratings:set': {
+    req: z.object({ photoId: z.string().min(1), rating: MatchmakerRatingSchema.nullable() }),
+    res: MatchmakerRatingStateSchema,
+  },
+  'matchmaker:ratings:addPhotos': {
+    req: z.object({ onePerson: z.boolean() }),
+    res: z.object({ state: MatchmakerRatingStateSchema, addedIds: z.array(z.string()) }),
+  },
+  'matchmaker:ratings:remove': {
+    req: z.object({ photoId: z.string().min(1) }),
+    res: MatchmakerRatingStateSchema,
+  },
+  'matchmaker:ratings:saveEmbedding': {
+    req: z.object({ photoId: z.string().min(1), vector: MatchmakerEmbeddingSchema }),
+    res: z.object({ ok: z.boolean() }),
+  },
+  // The model is fitted in a renderer worker, never on the main process.
+  'matchmaker:ratings:getSamples': {
+    req: z.null(),
+    res: z.object({ samples: z.array(MatchmakerRatingSampleSchema) }),
+  },
+  'matchmaker:ratings:saveModel': {
+    req: z.object({ model: MatchmakerRatingModelSchema }),
+    res: MatchmakerRatingStateSchema,
   },
   'matchmaker:candidates:importScreenshots': {
     // Fallback only: the file name's site prefix wins.
