@@ -17,6 +17,7 @@ import { Page, SectionTitle } from '@/components/kit/page';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/kit/tabs';
 import { Textarea } from '@/components/kit/textarea';
 import { SettingsDialog } from '@/components/settings-dialog';
+import { MatchmakerPhotoRatings } from './MatchmakerPhotoRatings';
 import { Pager } from './pagination';
 import { usePagination } from './use-pagination';
 import { PREFERENCE_IMPORTANCE, PREFERENCE_SUGGESTIONS, preferenceImportanceLabel } from './preference-suggestions';
@@ -33,6 +34,7 @@ const MATCHMAKER_PAGES = {
   preferences: 'Preferences',
   review: 'Candidate review',
   saved: 'Saved profiles',
+  ratings: 'Photo ratings',
 } as const;
 
 type MatchmakerPage = keyof typeof MATCHMAKER_PAGES;
@@ -228,7 +230,7 @@ export function MatchmakerAgentsPanel({ onOpenProfile, onImportShareLink, onSend
 }) {
   const [page, setPage] = useState<MatchmakerPage>('rankings');
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scrollPositions = useRef<Record<MatchmakerPage, number>>({ rankings: 0, profile: 0, preferences: 0, review: 0, saved: 0 });
+  const scrollPositions = useRef<Record<MatchmakerPage, number>>({ rankings: 0, profile: 0, preferences: 0, review: 0, saved: 0, ratings: 0 });
   const [model, setModel] = useState<{ ready: boolean; model?: string; message?: string } | null>(null);
   const [preferences, setPreferences] = useState<MatchmakerPreferenceState | null>(null);
   const [profileFacts, setProfileFacts] = useState<MatchmakerProfileFact[]>([]);
@@ -922,6 +924,10 @@ export function MatchmakerAgentsPanel({ onOpenProfile, onImportShareLink, onSend
           </div>}
           {savedPager('Saved profiles pagination, bottom')}
         </Card>
+        </TabsContent>
+
+        <TabsContent value="ratings" keepMounted hidden={page !== 'ratings'} className="space-y-5">
+          <MatchmakerPhotoRatings active={active && page === 'ratings'} />
         </TabsContent>
       </Page>
     </Tabs>

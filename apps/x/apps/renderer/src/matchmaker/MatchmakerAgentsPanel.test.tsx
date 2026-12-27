@@ -30,7 +30,7 @@ function openPage(app: ReturnType<typeof render>, name: string) {
   fireEvent.mouseDown(app.getByRole('tab', { name }), { button: 0, ctrlKey: false });
 }
 
-it('provides five pages and preserves drafts and scroll positions while navigating', async () => {
+it('provides six pages and preserves drafts and scroll positions while navigating', async () => {
   const invoke = vi.fn(async (channel: string) => {
     if (channel === 'matchmaker:agents:getStatus') return { ready: true, model: 'gemma' };
     if (channel === 'matchmaker:preferences:get') return emptyPreferences();
@@ -43,7 +43,7 @@ it('provides five pages and preserves drafts and scroll positions while navigati
   const navigation = app.getByRole('tablist', { name: 'Matchmaker pages' });
   expect(navigation).toHaveAttribute('aria-orientation', 'vertical');
   expect(within(navigation).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-    'Rankings', 'Your profile', 'Preferences', 'Candidate review', 'Saved profiles',
+    'Rankings', 'Your profile', 'Preferences', 'Candidate review', 'Saved profiles', 'Photo ratings',
   ]);
   expect(app.getByRole('tab', { name: 'Rankings' })).toHaveAttribute('aria-selected', 'true');
   expect(app.getAllByRole('tabpanel')).toHaveLength(1);
