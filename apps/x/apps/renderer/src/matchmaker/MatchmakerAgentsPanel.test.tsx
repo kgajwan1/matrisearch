@@ -40,7 +40,9 @@ it('provides five pages and preserves drafts and scroll positions while navigati
   vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
   const app = render(<MatchmakerAgentsPanel />);
   await app.findByText('Save and analyze profiles to see compatibility.');
-  expect(app.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+  const navigation = app.getByRole('tablist', { name: 'Matchmaker pages' });
+  expect(navigation).toHaveAttribute('aria-orientation', 'vertical');
+  expect(within(navigation).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
     'Rankings', 'Your profile', 'Preferences', 'Candidate review', 'Saved profiles',
   ]);
   expect(app.getByRole('tab', { name: 'Rankings' })).toHaveAttribute('aria-selected', 'true');

@@ -508,12 +508,13 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
   const savedPager = (label: string) => <Pager label={label} pagination={savedPages} onChange={scrollToTop} />;
 
   return (
-    <Tabs value={page} onValueChange={(next) => { if (isMatchmakerPage(next)) navigateTo(next); }} className="flex h-full min-h-0 flex-1 flex-col">
-      <Page title="Matchmaker" description="Your saved profiles, source evidence, and compatibility against your approved criteria." width="narrow" scrollRef={scrollRef} tabs={
-        <TabsList size="sm" aria-label="Matchmaker pages">
+    <Tabs value={page} onValueChange={(next) => { if (isMatchmakerPage(next)) navigateTo(next); }} orientation="vertical" className="flex h-full min-h-0 flex-1">
+      <div className="w-40 shrink-0 overflow-y-auto border-r border-border px-3 py-8 sm:w-44 sm:py-10">
+        <TabsList variant="vertical" aria-label="Matchmaker pages" className="flex-col">
           {Object.entries(MATCHMAKER_PAGES).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
         </TabsList>
-      }>
+      </div>
+      <Page title="Matchmaker" description="Your saved profiles, source evidence, and compatibility against your approved criteria." width="list" scrollRef={scrollRef}>
         {loadError && <p role="alert" className="mb-4 text-sm text-destructive">Could not load Matchmaker data: {loadError}</p>}
         {candidateError && <p role="alert" className="mb-4 text-sm text-destructive">{candidateError}</p>}
 
