@@ -2,14 +2,18 @@
 
 Matrisearch is a personal, local-first project for deciding which matrimonial profiles to review next. The goal is to compare profiles against my own criteria and understand why one ranks above another, not to predict mutual interest.
 
-**Available today:** Cairn, the desktop prototype in the [Rowboat Electron workspace](apps/x), has eleven clickable scenarios with fictional profiles. Live profile intake, local Gemma inference, photo ratings, ranking, and persistent storage are planned, not implemented.
+The desktop app in the [Rowboat Electron workspace](apps/x) provides a local Matchmaker workspace for saving profiles, reviewing evidence, and comparing candidates. Ranking and review workflows are still being developed.
 
-## How I want to use it
+## How it works
 
-1. **Select a profile.** In Cairn, choose **Open Shaadi.com** or **Open Jeevansathi.com** to open the live site in Rowboat's browser. Sign in directly on the site. Choose **Back to dashboard** in the Cairn header to return to the ranked dashboard, or **Close browser** to resume the previous demo screen. Signing in does not import anything. A future agent would import only what the platform permits; otherwise I would enter permitted details manually.
-2. **Review the evidence.** A local agent would extract stated facts and link each one to its source excerpt so I can check or correct it. If a profile doesn't say whether someone wants to relocate, that criterion stays unanswered rather than counting as a conflict.
-3. **Add my own attraction rating.** I could attach a photo I have permission to use and record my personal reaction. For example, I might rate a photo **4/5** and choose to give attraction **20%** of my ranking. Earlier ratings would help me use my scale consistently; the agent would not grade faces or guess a missing rating.
-4. **Compare eligible profiles.** A confirmed deal-breaker would take precedence over weighted criteria. For the remaining profiles, the dashboard would show the overall fit, the contribution of my rating, and how many criteria are documented. An unrated photo would be marked unknown, not scored as zero. Feedback could prompt a proposed weight change, but only my approval would apply it.
+1. **Set preferences.** Record your profile separately from your partner criteria. Preference changes require your approval.
+2. **Add and review profiles.** Paste profile text, import supported links or screenshots, or opt in to browser auto-import. Profile text and screenshots are saved locally. Local Gemma via Ollama analyzes evidence, which you can inspect and correct. Screenshot text recognition uses macOS Apple Vision.
+3. **Compare candidates.** Rankings use approved criteria and show evidence coverage. A confirmed deal-breaker takes precedence; missing information is not treated as a contradiction. Rankings can be provisional while profiles need analysis.
+4. **Rate photos separately.** In **Photo ratings**, score clear profile photos or added photos of adults from 1 to 10. After rating at least 30 photos of at least five people, **Train and score** fits a local model to your ratings. Photos and ratings stay on your computer; the CLIP model is downloaded on first use. Predicted photo scores do not affect compatibility rankings.
+
+Add photos of the same person together so evaluation can hold them out as a group. Separately added photos or a duplicate saved profile may represent the same person without being grouped, making the reported error look better than it is.
+
+Sign in to Shaadi.com or Jeevansathi.com yourself in the embedded browser. Import and capture are opt-in; site terms may prohibit automated access and accounts may be suspended. A connection request is sent only after confirmation. See the [Matchmaker implementation plan](apps/x/docs/matchmaker-plan.md) for import behavior and limitations.
 
 ## Run the desktop app
 
@@ -18,4 +22,4 @@ cd apps/harbor && pnpm install && pnpm -r build
 cd ../x && pnpm install && npm run dev
 ```
 
-Use **Demo screen** to explore the eleven scenarios. See the [product constitution](CONSTITUTION.md) for the rules governing profile review, the [Matchmaker implementation plan](apps/x/docs/matchmaker-plan.md) for build order, and the [monorepo guide](AGENTS.md) for workspace conventions.
+Configure a local Ollama Gemma model in the app for analysis. See the [product constitution](CONSTITUTION.md) for the rules governing profile review and the [monorepo guide](AGENTS.md) for workspace conventions.
