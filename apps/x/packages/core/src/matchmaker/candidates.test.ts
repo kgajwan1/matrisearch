@@ -31,6 +31,34 @@ async function loadCandidates() {
 }
 
 describe('matchmaker candidate store', () => {
+  it('adds photos on re-import only when none were saved', async () => {
+    const candidates = await loadCandidates();
+    const source = { kind: 'shaadi' as const, label: 'Shaadi', reference: 'https://www.shaadi.com/profile?profileid=ABC123456' };
+    const old = candidates.createMatchmakerCandidate({ originalProfile: 'Old text', source });
+    const reimport = (expectedCandidate: typeof old, byte: number) => candidates.reimportMatchmakerCandidateProfile({
+      expectedCandidate, source, profileText: 'New text', screenshot: new Uint8Array([9]),
+      photos: [{ bytes: new Uint8Array([byte]), extension: 'jpg', blurred: false }],
+    }).candidate;
+
+    reimport(reimport(old, 1), 2);
+
+    expect(candidates.loadMatchmakerCandidatePhotos(old.id).map((photo) => photo.bytes)).toEqual([new Uint8Array([1])]);
+  });
+
+  it('re-imports evidence, keeping the old text and screenshot as history', async () => {
+    const candidates = await loadCandidates();
+    const source = { kind: 'jeevansathi' as const, label: 'Share link', reference: 'jeevansathi-share:TEST1234' };
+    const old = candidates.createMatchmakerCandidate({ originalProfile: 'Old text', source, screenshot: new Uint8Array([1]), displayName: 'Misread' });
+    const input = { expectedCandidate: old, source, profileText: 'New text', screenshot: new Uint8Array([2]), displayName: 'Correct' };
+
+    const { candidate } = candidates.reimportMatchmakerCandidateProfile(input);
+
+    expect(candidate).toMatchObject({ displayName: 'Correct', originalProfile: 'New text', evidenceRevision: 2, sourceHistory: [{ originalProfile: 'Old text', evidenceRevision: 1 }] });
+    expect(candidates.loadMatchmakerCandidateScreenshot(old.id)).toEqual(new Uint8Array([2]));
+    expect(candidates.loadMatchmakerCandidateScreenshot(old.id, 1)).toEqual(new Uint8Array([1]));
+    expect(() => candidates.reimportMatchmakerCandidateProfile(input)).toThrow('changed during import');
+  });
+
   it('keeps sourced evidence, corrections, and assessment revisions', async () => {
     const candidates = await loadCandidates();
     const candidate = candidates.createMatchmakerCandidate({

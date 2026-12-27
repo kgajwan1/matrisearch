@@ -209,6 +209,38 @@ function resolveEvidenceExcerpt(profile: string, excerpt: string): string | unde
   }
 }
 
+// 2026-12-27 (review): the analyst reads the captured text, so without this a
+// re-analysis or re-import would undo what the user corrected by hand. Fact ids
+// change on every analysis; corrections are followed by label and value.
+function activeCandidateCorrections(candidate: MatchmakerCandidate) {
+  const history = candidate.evidenceRevisions.flatMap((revision) => revision.facts);
+  const active: Array<{ label: string; replaced: string[]; value: string; sourceExcerpt: string }> = [];
+  for (const correction of candidate.corrections) {
+    const fact = history.find((item) => item.id === correction.factId);
+    if (!fact) continue;
+    const earlier = active.find((item) => item.label === fact.label && item.value === correction.originalValue);
+    if (earlier) {
+      earlier.replaced.push(earlier.value);
+      earlier.value = correction.correctedValue;
+    } else {
+      active.push({ label: fact.label, replaced: [correction.originalValue], value: correction.correctedValue, sourceExcerpt: fact.sourceExcerpt });
+    }
+  }
+  return active;
+}
+
+function applyCandidateCorrections(facts: MatchmakerCandidate['facts'], corrections: ReturnType<typeof activeCandidateCorrections>) {
+  const result = [...facts];
+  for (const correction of corrections) {
+    const sameLabel = result.filter((fact) => fact.label.toLowerCase() === correction.label.toLowerCase());
+    const match = sameLabel.find((fact) => fact.value === correction.value || correction.replaced.includes(fact.value))
+      ?? (sameLabel.length === 1 ? sameLabel[0] : undefined);
+    if (match) result[result.indexOf(match)] = { ...match, value: correction.value };
+    else result.push({ id: randomUUID(), label: correction.label, value: correction.value, sourceExcerpt: correction.sourceExcerpt });
+  }
+  return result;
+}
+
 export async function runMatchmakerCandidateAnalyst(candidateId: string): Promise<{
   candidate: MatchmakerCandidate;
   analysis: MatchmakerCandidateAnalysis;
@@ -220,6 +252,13 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
 
   const preferenceState = preferencesStore.loadMatchmakerPreferenceState();
   const active = preferenceState.approvedVersions[preferenceState.approvedVersions.length - 1];
+  const corrections = activeCandidateCorrections(candidate);
+  const profile = corrections.length === 0 ? candidate.originalProfile : [
+    candidate.originalProfile,
+    '',
+    'Corrections confirmed by the user. Where they disagree with the text above, the correction is right:',
+    ...corrections.map((correction) => `${correction.label}: ${correction.value}`),
+  ].join('\n');
   const result = await generateStructured({
     subUseCase: 'matchmaker_candidate_analyst',
     system: [
@@ -230,10 +269,10 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
       'Use contradiction only when the cited evidence clearly contradicts the criterion. Possible friction is not a confirmed contradiction. Missing or ambiguous evidence is unknown.',
       'Do not calculate or suggest a compatibility score. Do not use information outside the profile.',
     ].join(' '),
-    prompt: JSON.stringify({ profile: candidate.originalProfile, approvedCriteria: active.criteria }),
+    prompt: JSON.stringify({ profile, approvedCriteria: active.criteria }),
     schema: CandidateAnalysisOutputSchema,
   });
-  const { facts, findings, unansweredQuestions, skippedEvidenceCount } = groundCandidateEvidence(candidate.originalProfile, active.criteria.map((criterion) => criterion.id), result);
+  const { facts, findings, unansweredQuestions, skippedEvidenceCount } = groundCandidateEvidence(profile, active.criteria.map((criterion) => criterion.id), result);
   if (skippedEvidenceCount > 0 && facts.length === 0 && !findings.some((finding) => finding.evidenceExcerpts.length > 0)) {
     throw new Error('Candidate Analyst could not verify any quotes against the saved profile. Prior evidence was not changed. Review the captured text and retry.');
   }
@@ -242,7 +281,7 @@ export async function runMatchmakerCandidateAnalyst(candidateId: string): Promis
     findings,
     ...(skippedEvidenceCount > 0 && { skippedEvidenceCount }),
   });
-  const nextStore = candidatesStore.saveMatchmakerCandidateEvidence(candidate.id, { facts, unansweredQuestions, analysis });
+  const nextStore = candidatesStore.saveMatchmakerCandidateEvidence(candidate.id, { facts: applyCandidateCorrections(facts, corrections), unansweredQuestions, analysis });
   const updatedCandidate = nextStore.candidates.find((item) => item.id === candidate.id);
   if (!updatedCandidate) throw new Error(`Candidate disappeared after analysis: ${candidate.id}`);
   return { candidate: MatchmakerCandidateSchema.parse(updatedCandidate), analysis, store: nextStore };

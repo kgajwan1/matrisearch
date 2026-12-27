@@ -97,6 +97,14 @@ export const MatchmakerCandidateEvidenceRevisionSchema = z.object({
   analysis: MatchmakerCandidateAnalysisSchema.optional(),
 });
 
+export const MatchmakerCandidateSourceHistorySchema = z.object({
+  archivedAt: z.string().datetime(),
+  evidenceRevision: z.number().int().positive(),
+  originalProfile: z.string().min(1),
+  source: MatchmakerCandidateSourceSchema,
+  sourceScreenshotPath: z.string().min(1).optional(),
+});
+
 export const MatchmakerCandidateSchema = z.object({
   id: z.string().min(1),
   createdAt: z.string().datetime(),
@@ -104,6 +112,7 @@ export const MatchmakerCandidateSchema = z.object({
   originalProfile: z.string().min(1),
   source: MatchmakerCandidateSourceSchema,
   sourceScreenshotPath: z.string().min(1).optional(),
+  sourceHistory: z.array(MatchmakerCandidateSourceHistorySchema).optional(),
   // Short name for the card, derived separately from the (never edited) original text.
   displayName: z.string().min(1).optional(),
   // The person's profile photos (relative to the work dir), in gallery order.

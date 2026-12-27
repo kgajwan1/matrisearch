@@ -8,7 +8,7 @@ vi.mock('@/components/browser-pane/BrowserPane', () => ({
   ),
 }));
 vi.mock('./MatchmakerAgentsPanel', () => ({
-  MatchmakerAgentsPanel: ({ onOpenProfile }: { onOpenProfile: (url: string) => void }) => <><h1>Saved candidate workspace</h1><input aria-label="Draft" /><button onClick={() => onOpenProfile('https://my.shaadi.com/profile?profileid=example')}>Open candidate</button></>,
+  MatchmakerAgentsPanel: ({ onOpenProfile, onImportShareLink }: { onOpenProfile: (url: string) => void; onImportShareLink: (url: string, replace?: boolean) => Promise<unknown> }) => <><h1>Saved candidate workspace</h1><input aria-label="Draft" /><button onClick={() => onOpenProfile('https://my.shaadi.com/profile?profileid=example')}>Open candidate</button><button onClick={() => void onImportShareLink('https://www.jeevansathi.com/e/a10/50/?username=TEST1234').catch(() => undefined)}>Import share</button><button onClick={() => void onImportShareLink('https://www.jeevansathi.com/e/a10/50/?username=TEST1234', true)}>Re-import share</button><button onClick={() => void onImportShareLink('https://www.shaadi.com/profile?profileid=ABC123456')}>Import Shaadi link</button><button onClick={() => void onImportShareLink('https://www.shaadi.com/profile?profileid=ABC123456', true)}>Re-import Shaadi link</button></>,
 }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -51,4 +51,89 @@ it('keeps unsaved drafts while the browser is open', async () => {
   fireEvent.click(await app.findByRole('button', { name: 'Back to Matchmaker' }));
   expect(app.getByRole('textbox', { name: 'Draft' })).toHaveValue('Unsaved');
   expect(app.getByRole('textbox', { name: 'Draft' })).toBeVisible();
+});
+
+const shareUrl = 'https://www.jeevansathi.com/e/a10/50/?username=TEST1234';
+
+function stubShareIpc({ saved = false, importProfile = async (): Promise<unknown> => ({ status: 'imported', store: {} }) } = {}) {
+  let tabs = 0;
+  const invoke = vi.fn(async (...[channel]: [string, unknown?]) => {
+    if (channel === 'matchmaker:candidates:get') return { candidates: saved ? [{ source: { reference: 'jeevansathi-share:TEST1234' } }] : [] };
+    if (channel === 'browser:newTab') return { ok: true, tabId: `share-tab-${++tabs}` };
+    if (channel === 'browser:closeTab') return { ok: true };
+    return importProfile();
+  });
+  vi.stubGlobal('ipc', { invoke });
+  return invoke;
+}
+
+it('imports the share link in its own tab, then closes it and returns', async () => {
+  const invoke = stubShareIpc();
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Import share' }));
+  expect(await app.findByText('Profile imported.')).toBeInTheDocument();
+  expect(app.queryByRole('button', { name: 'Close browser' })).not.toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importJeevansathiShare', { tabId: 'share-tab-1', shareUrl });
+  expect(invoke).toHaveBeenCalledWith('browser:closeTab', { tabId: 'share-tab-1' });
+});
+
+it('does not open a tab for a profile that is already saved', async () => {
+  const invoke = stubShareIpc({ saved: true });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Import share' }));
+  expect(await app.findByText('Profile already saved.')).toBeInTheDocument();
+  expect(invoke).not.toHaveBeenCalledWith('browser:newTab', expect.anything());
+});
+
+it('blocks leaving the browser while a share link is importing', async () => {
+  let finish: (value: unknown) => void = () => undefined;
+  stubShareIpc({ importProfile: () => new Promise((resolve) => { finish = resolve; }) });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Import share' }));
+  fireEvent.click(await app.findByRole('button', { name: 'Close browser' }));
+  expect(app.getByRole('button', { name: 'Close browser' })).toBeInTheDocument();
+  expect(app.getByRole('button', { name: 'Back to Matchmaker' })).toBeDisabled();
+  expect(app.getByRole('button', { name: 'Open Shaadi.com' })).toBeDisabled();
+  finish({ status: 'imported', store: {} });
+  expect(await app.findByText('Profile imported.')).toBeInTheDocument();
+});
+
+it('keeps a failed tab for sign-in and replaces it on retry', async () => {
+  const importProfile = vi.fn().mockRejectedValueOnce(new Error('Login required')).mockResolvedValue({ status: 'imported', store: {} });
+  const invoke = stubShareIpc({ importProfile });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Import share' }));
+  expect(await app.findByText('Login required')).toBeInTheDocument();
+  expect(invoke).not.toHaveBeenCalledWith('browser:closeTab', expect.anything());
+  fireEvent.click(app.getByRole('button', { name: 'Back to Matchmaker' }));
+  fireEvent.click(app.getByRole('button', { name: 'Import share' }));
+  expect(await app.findByText('Profile imported.')).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('browser:closeTab', { tabId: 'share-tab-1' });
+});
+
+it('re-imports an already saved profile when asked to replace it', async () => {
+  const invoke = stubShareIpc({ saved: true, importProfile: async () => ({ status: 'updated', store: {} }) });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Re-import share' }));
+  expect(await app.findByText('Profile re-imported. Analyze it again.')).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importJeevansathiShare', { tabId: 'share-tab-1', shareUrl, replace: true });
+});
+
+it('imports a Shaadi profile link with auto-import paused', async () => {
+  let finish: (value: unknown) => void = () => undefined;
+  const invoke = stubShareIpc({ importProfile: () => new Promise((resolve) => { finish = resolve; }) });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Import Shaadi link' }));
+  expect(await app.findByRole('button', { name: 'Close browser' })).toHaveAttribute('data-matchmaker-auto-capture', 'disabled');
+  expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importBrowserProfile', { tabId: 'share-tab-1', expectedUrl: 'https://www.shaadi.com/profile?profileid=ABC123456' });
+  finish({ store: {} });
+  expect(await app.findByText('Profile imported.')).toBeInTheDocument();
+});
+
+it('re-imports a Shaadi profile', async () => {
+  const invoke = stubShareIpc({ importProfile: async () => ({ store: {} }) });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Re-import Shaadi link' }));
+  expect(await app.findByText('Profile re-imported. Analyze it again.')).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importBrowserProfile', { tabId: 'share-tab-1', expectedUrl: 'https://www.shaadi.com/profile?profileid=ABC123456', replace: true });
 });

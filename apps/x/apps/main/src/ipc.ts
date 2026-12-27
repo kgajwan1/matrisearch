@@ -65,7 +65,7 @@ import { getDefaultModelAndProvider } from '@x/core/dist/models/defaults.js';
 import * as matchmakerAgents from '@x/core/dist/matchmaker/agents.js';
 import * as matchmakerCandidates from '@x/core/dist/matchmaker/candidates.js';
 import * as matchmakerPreferences from '@x/core/dist/matchmaker/preferences.js';
-import { matchmakerJeevansathiShareIdentity, matchmakerJeevansathiShareReference, matchmakerJeevansathiViewerReference, matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from '@x/shared/dist/matchmaker.js';
+import { matchmakerJeevansathiShareIdentity, matchmakerJeevansathiShareReference, matchmakerJeevansathiViewerReference, matchmakerProfileId, matchmakerSourceFromProfileUrl, matchmakerSourceKindFromFileName } from '@x/shared/dist/matchmaker.js';
 import { matchmakerCandidateNameFromText } from '@x/shared/dist/matchmaker-ocr.js';
 import { matchmakerOcrAvailable, ocrMatchmakerProfile } from './matchmaker-ocr.js';
 import { browserViewManager } from './browser/view.js';
@@ -837,6 +837,7 @@ let updateNoticeConsumed = false;
  * Add new handlers here as you add channels to IPCChannels
  */
 let jeevansathiViewerImportRunning = false;
+let jeevansathiShareImportRunning = false;
 // 2026-12-24 (review): sessions whose Auto-import polling was stopped. A capture
 // already past its delay or OCR checks this before saving, so switching
 // Auto-import off cannot still add a candidate. Bounded: only recent ids matter.
@@ -1800,7 +1801,7 @@ export function setupIpcHandlers() {
       return matchmakerCandidates.loadMatchmakerCandidateStore();
     },
     'matchmaker:candidates:getScreenshot': async (_event, args) => {
-      const image = matchmakerCandidates.loadMatchmakerCandidateScreenshot(args.candidateId);
+      const image = matchmakerCandidates.loadMatchmakerCandidateScreenshot(args.candidateId, args.sourceEvidenceRevision);
       return { dataUrl: image ? `data:image/png;base64,${Buffer.from(image).toString('base64')}` : null };
     },
     'matchmaker:candidates:delete': async (_event, args) => {
@@ -1847,11 +1848,54 @@ export function setupIpcHandlers() {
       const capture = await browserViewManager.captureMatchmakerProfile(args.tabId);
       // Skip OCR when this profile is already saved.
       const reference = matchmakerSourceFromProfileUrl(capture.url)?.reference;
-      const existing = reference ? matchmakerAgents.findMatchmakerCandidateBySourceReference(reference) : undefined;
-      if (existing) return { candidate: existing, store: matchmakerCandidates.loadMatchmakerCandidateStore() };
+      // 2026-12-27: a pasted link must not import whatever profile it redirected to.
+      if (args.expectedUrl) {
+        const expectedId = matchmakerProfileId(args.expectedUrl);
+        const same = expectedId ? matchmakerProfileId(capture.url) === expectedId
+          : reference === matchmakerSourceFromProfileUrl(args.expectedUrl)?.reference;
+        if (!same) throw new Error('The link did not open the requested profile. Nothing was imported.');
+      }
+      // 2026-12-27: a re-import targets the saved link, even if the site moved it to another host.
+      const target = args.replace && args.expectedUrl ? matchmakerSourceFromProfileUrl(args.expectedUrl)?.reference : reference;
+      const existing = target ? matchmakerAgents.findMatchmakerCandidateBySourceReference(target) : undefined;
+      if (existing && !args.replace) return { candidate: existing, store: matchmakerCandidates.loadMatchmakerCandidateStore() };
       const profileText = await ocrMatchmakerProfile(capture.image);
       const photos = await browserViewManager.collectMatchmakerPhotos(args.tabId, capture.url);
+      if (existing) {
+        return matchmakerCandidates.reimportMatchmakerCandidateProfile({
+          expectedCandidate: existing, source: existing.source, profileText, screenshot: capture.image, photos,
+          displayName: matchmakerCandidateNameFromText(profileText) ?? undefined,
+        });
+      }
       return await matchmakerAgents.importMatchmakerCandidateScreenshot({ ...capture, profileText, photos });
+    },
+    'matchmaker:candidates:importJeevansathiShare': async (_event, args) => {
+      const shareUrl = matchmakerJeevansathiShareReference(args.shareUrl);
+      const reference = matchmakerJeevansathiShareIdentity(args.shareUrl);
+      if (!shareUrl || !reference) throw new Error('Enter a valid Jeevansathi share link.');
+      if (jeevansathiShareImportRunning) throw new Error('A share-link import is already in progress.');
+      const existing = matchmakerAgents.findMatchmakerCandidateBySourceReference(reference);
+      if (existing && !args.replace) {
+        return { status: 'already-saved' as const, store: matchmakerCandidates.loadMatchmakerCandidateStore() };
+      }
+      jeevansathiShareImportRunning = true;
+      try {
+        const { image, profileText } = await browserViewManager.captureJeevansathiShare(args.tabId, shareUrl);
+        await browserViewManager.checkJeevansathiSharePage(args.tabId, shareUrl);
+        const source = { kind: 'jeevansathi' as const, label: 'Jeevansathi profile screenshot', reference, url: shareUrl };
+        // 2026-12-27: a re-import replaces the evidence and keeps the old revision as history.
+        if (existing) {
+          const { store } = matchmakerCandidates.reimportMatchmakerCandidateProfile({
+            expectedCandidate: existing, source, profileText, screenshot: image,
+            displayName: matchmakerCandidateNameFromText(profileText) ?? undefined,
+          });
+          return { status: 'updated' as const, store };
+        }
+        const result = await matchmakerAgents.importMatchmakerCandidateProfile({ source, profileText, image });
+        return { status: 'imported' as const, store: result.store };
+      } finally {
+        jeevansathiShareImportRunning = false;
+      }
     },
     'matchmaker:candidates:stopJeevansathiViewer': async (_event, args) => {
       stoppedJeevansathiViewerSessions.add(args.sessionId);

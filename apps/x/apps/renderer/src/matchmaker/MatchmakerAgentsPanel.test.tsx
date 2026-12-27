@@ -9,8 +9,8 @@ vi.mock('@/components/settings-dialog', () => ({
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-function MatchmakerAgentsPanel({ onOpenProfile = () => undefined, active }: { onOpenProfile?: (url: string) => void; active?: boolean }) {
-  return <Panel onOpenProfile={onOpenProfile} active={active} />;
+function MatchmakerAgentsPanel({ onOpenProfile = () => undefined, onImportShareLink = async () => ({ store: emptyCandidateStore(), status: 'imported' as const }), active }: { onOpenProfile?: (url: string) => void; onImportShareLink?: (url: string) => Promise<{ store: ReturnType<typeof emptyCandidateStore>; status: 'imported' | 'updated' | 'already-saved' }>; active?: boolean }) {
+  return <Panel onOpenProfile={onOpenProfile} onImportShareLink={onImportShareLink} active={active} />;
 }
 
 function emptyPreferences() {
@@ -674,6 +674,7 @@ it('sends the individual Jeevansathi share link when importing a Matches screens
     if (channel === 'matchmaker:candidates:importScreenshots') return { store, imported: 1, skipped: 0, failures: [], cancelled: false };
     throw new Error(`Unexpected IPC channel: ${channel}`);
   });
+
   vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
 
   const app = render(<MatchmakerAgentsPanel />);
@@ -687,6 +688,32 @@ it('sends the individual Jeevansathi share link when importing a Matches screens
   expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importScreenshots', { source: 'jeevansathi', jeevansathiShareUrl: shareUrl });
   // One-time: the link is gone after the import, so it cannot label the next screenshot.
   expect(app.getByRole('textbox', { name: 'Jeevansathi share link' })).toHaveValue('');
+});
+
+it('imports a share link automatically and retains it on failure for retry', async () => {
+  const store = emptyCandidateStore();
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return store;
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  const importLink = vi.fn().mockRejectedValueOnce(new Error('Login required')).mockResolvedValueOnce({ store, status: 'imported' });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const app = render(<MatchmakerAgentsPanel onImportShareLink={importLink} />);
+  openPage(app, 'Candidate review');
+  fireEvent.change(app.getByRole('combobox', { name: 'Profile source' }), { target: { value: 'jeevansathi' } });
+  const input = app.getByRole('textbox', { name: 'Jeevansathi share link' });
+  const shareUrl = 'https://www.jeevansathi.com/e/a10/50/?username=TEST1234';
+  fireEvent.change(input, { target: { value: shareUrl } });
+  fireEvent.click(app.getByRole('button', { name: 'Import from share link' }));
+  expect(await app.findByRole('alert')).toHaveTextContent('Login required');
+  expect(input).toHaveValue(shareUrl);
+  fireEvent.click(app.getByRole('button', { name: 'Import from share link' }));
+  expect(await app.findByText('Screenshot import finished: 1 added, 0 already saved, 0 failed.')).toBeInTheDocument();
+  expect(importLink).toHaveBeenCalledWith(shareUrl);
+  expect(input).toHaveValue('');
+  expect(invoke).not.toHaveBeenCalledWith('matchmaker:candidates:importScreenshots', expect.anything());
 });
 
 it('rejects an invalid share link before opening the picker and never reads the Profile URL field', async () => {
@@ -792,4 +819,34 @@ it('pages saved profiles and rankings independently by 25, 50 or 100', async () 
 
   openPage(app, 'Rankings');
   expect(reviewButtons()).toHaveLength(25);
+});
+
+it('re-imports a share-link profile after confirmation and shows its earlier version', async () => {
+  const url = 'https://www.jeevansathi.com/e/a10/50/?username=TEST1234';
+  const store = { ...emptyCandidateStore(), candidates: [{
+    id: 'shared', createdAt: '2026-12-27T00:00:00.000Z', updatedAt: '2026-12-27T00:00:00.000Z', originalProfile: 'New text',
+    source: { kind: 'jeevansathi', label: 'Share link', reference: 'jeevansathi-share:TEST1234', url }, evidenceRevision: 2,
+    evidenceRevisions: [], facts: [], unansweredQuestions: [], corrections: [],
+    sourceHistory: [{ archivedAt: '2026-12-27T00:00:00.000Z', evidenceRevision: 1, originalProfile: 'Old text', source: { kind: 'jeevansathi', label: 'Share link' }, sourceScreenshotPath: 'old.png' }],
+  }] };
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === 'matchmaker:agents:getStatus') return { ready: true };
+    if (channel === 'matchmaker:preferences:get') return emptyPreferences();
+    if (channel === 'matchmaker:candidates:get') return store;
+    if (channel === 'matchmaker:candidates:getScreenshot') return { dataUrl: 'data:image/png;base64,AA==' };
+    throw new Error(`Unexpected IPC channel: ${channel}`);
+  });
+  vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
+  const importLink = vi.fn(async () => ({ store: emptyCandidateStore(), status: 'updated' as const }));
+  const app = render(<MatchmakerAgentsPanel onImportShareLink={importLink} />);
+  openPage(app, 'Saved profiles');
+  fireEvent.click(await app.findByText('Earlier versions (1)'));
+  expect(app.getByText('Old text')).toBeInTheDocument();
+  fireEvent.click(app.getByRole('button', { name: 'View earlier screenshot' }));
+  expect(await app.findByRole('img', { name: /Screenshot replaced/ })).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:getScreenshot', { candidateId: 'shared', sourceEvidenceRevision: 1 });
+  fireEvent.click(app.getByRole('button', { name: 'Re-import' }));
+  expect(importLink).not.toHaveBeenCalled();
+  fireEvent.click(app.getByRole('button', { name: 'Confirm re-import (clears analysis)' }));
+  expect(importLink).toHaveBeenCalledWith(url, true);
 });

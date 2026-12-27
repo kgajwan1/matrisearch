@@ -183,6 +183,28 @@ describe('Matchmaker agents', () => {
     expect(candidates.loadMatchmakerCandidateStore().candidates[0].evidenceRevision).toBe(2);
   });
 
+  it('keeps a manual correction through a later analysis', async () => {
+    const candidates = await import('./candidates.js');
+    const candidate = candidates.createMatchmakerCandidate({
+      originalProfile: 'Based in Seattle.',
+      source: { kind: 'manual', label: 'User entry' },
+      facts: [{ id: 'location', label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' }],
+    });
+    candidates.correctMatchmakerCandidateFact(candidate.id, 'location', 'Portland');
+    mocks.generated = {
+      facts: [{ label: 'Location', value: 'Seattle', sourceExcerpt: 'Based in Seattle' }],
+      unansweredQuestions: [],
+      findings: [],
+    };
+    const agents = await loadAgents();
+
+    const result = await agents.runMatchmakerCandidateAnalyst(candidate.id);
+
+    expect(result.candidate.facts).toEqual([expect.objectContaining({ label: 'Location', value: 'Portland' })]);
+    expect(JSON.stringify(mocks.generateObjectSafe.mock.calls)).toContain('Location: Portland');
+    expect(result.candidate.originalProfile).toBe('Based in Seattle.');
+  });
+
   it('saves verbatim facts and findings when Gemma collapses OCR whitespace', async () => {
     const preferences = await import('./preferences.js');
     const proposal = preferences.proposeMatchmakerPreferences('preferences-0', [

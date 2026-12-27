@@ -1254,8 +1254,12 @@ export const ipcSchemas = {
     res: MatchmakerCandidateSchema,
   },
   'matchmaker:candidates:importBrowserProfile': {
-    req: z.object({ tabId: z.string().min(1) }),
+    req: z.object({ tabId: z.string().min(1), expectedUrl: z.string().optional(), replace: z.boolean().optional() }),
     res: z.object({ candidate: MatchmakerCandidateSchema, store: MatchmakerCandidateStoreSchema }),
+  },
+  'matchmaker:candidates:importJeevansathiShare': {
+    req: z.object({ tabId: z.string().min(1), shareUrl: z.string().min(1), replace: z.boolean().optional() }),
+    res: z.object({ store: MatchmakerCandidateStoreSchema, status: z.enum(['imported', 'updated', 'already-saved']) }),
   },
   // 2026-12-24: the Matches viewer has one URL for every candidate, so the
   // main process reads the card's on-page ID instead. `not-ready` covers "not on
@@ -1323,7 +1327,7 @@ export const ipcSchemas = {
     res: z.object({ ok: z.boolean() }),
   },
   'matchmaker:candidates:getScreenshot': {
-    req: z.object({ candidateId: z.string().min(1) }),
+    req: z.object({ candidateId: z.string().min(1), sourceEvidenceRevision: z.number().int().positive().optional() }),
     res: z.object({ dataUrl: z.string().nullable() }),
   },
   'matchmaker:candidates:analyze': {

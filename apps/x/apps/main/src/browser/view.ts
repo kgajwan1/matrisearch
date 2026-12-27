@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { BrowserWindow, Menu, app, WebContentsView, clipboard, desktopCapturer, session, shell, type Session, type WebContents } from 'electron';
+import { BrowserWindow, Menu, app, WebContentsView, clipboard, desktopCapturer, nativeImage, session, shell, type Session, type WebContents } from 'electron';
 import type {
   BrowserPageElement,
   BrowserPageSnapshot,
@@ -11,9 +11,9 @@ import type {
   DisplayMediaRequest,
   HttpAuthRequest,
 } from '@x/shared/dist/browser-control.js';
-import { isMatchmakerJeevansathiViewerUrl, matchmakerCanonicalProfileUrl, matchmakerProfileId } from '@x/shared/dist/matchmaker.js';
+import { isMatchmakerJeevansathiViewerUrl, matchmakerCanonicalProfileUrl, matchmakerJeevansathiShareReference, matchmakerProfileId } from '@x/shared/dist/matchmaker.js';
 import { pickMatchmakerPhotos } from '@x/shared/dist/matchmaker-photos.js';
-import { MatchmakerSkipLink, captureMatchmakerProfileScreenshot, runMatchmakerCrawl } from '@x/shared/dist/matchmaker-browser.js';
+import { JEEVANSATHI_SHARE_PROFILE_CLIP_JS, JEEVANSATHI_SHARE_PROFILE_TEXT_JS, MatchmakerSkipLink, captureJeevansathiShareProfile, captureMatchmakerProfileScreenshot, isJeevansathiShareProfilePage, matchmakerScreenshotScale, runMatchmakerCrawl, type MatchmakerShareProfileSnapshot } from '@x/shared/dist/matchmaker-browser.js';
 import { normalizeNavigationTarget } from './navigation.js';
 import { buildBrowserContextMenu } from './context-menu.js';
 import {
@@ -162,6 +162,20 @@ const PROFILE_READY_JS = `(() => {
                 const marker = /shaadi\\.com$/.test(location.hostname) ? /Detailed Profile/.test(text) : text.length > 1500;
                 return { len: text.length, loading: spinner || /loading\\.\\.\\./i.test(text) || !marker, imgs: Array.from(document.images).every((img) => img.complete) };
               })()`;
+
+const JEEVANSATHI_SHARE_READY_JS = `(() => {
+  const text = document.body?.innerText ?? '';
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const blocked = /captcha|unusual traffic|too many requests|verify you are (a )?human|access denied|profile (not found|no longer available)/i.test(text)
+    || /\\/(login|signin)/i.test(location.pathname) || Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
+  const spinner = Array.from(document.querySelectorAll('[class], [role="progressbar"]')).some((el) =>
+    (el.getAttribute('role') === 'progressbar' || /(^|[\\s_-])(loader|spinner|loading)([\\s_-]|$)/i.test(String(el.getAttribute('class')))) && visible(el));
+  const markers = [/\\b(age|years|yrs)\\b/i, /\\bheight\\b/i, /\\b(religion|caste|community)\\b/i, /\\b(education|qualification)\\b/i, /\\b(occupation|profession|working)\\b/i, /\\b(family|mother tongue)\\b/i];
+  return { blocked, loading: spinner || /loading\\.\\.\\./i.test(text) || text.length < 300 || markers.filter((marker) => marker.test(text)).length < 2, // 2026-12-27: only images on screen; lazy ones further down load when the capture scrolls.
+    imgs: Array.from(document.images).every((img) => { const box = img.getBoundingClientRect(); return img.complete || box.width === 0 || box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth; }) };
+})()`;
+
+const SHARE_BROWSER_HIDDEN_ERROR = 'The browser was hidden before the import finished, for example by an open menu or dialog. Nothing was imported. Close it and import the link again.';
 
 export class BrowserViewManager extends EventEmitter {
   private window: BrowserWindow | null = null;
@@ -1282,6 +1296,69 @@ export class BrowserViewManager extends EventEmitter {
     );
   }
 
+  async checkJeevansathiSharePage(tabId: string, shareUrl: string): Promise<void> {
+    const tab = this.tabs.get(tabId);
+    const reference = matchmakerJeevansathiShareReference(shareUrl);
+    if (!tab || !reference) throw new Error('The profile page changed or was closed. Nothing was imported.');
+    const checkIdentity = () => {
+      if (!this.visible) throw new Error(SHARE_BROWSER_HIDDEN_ERROR);
+      if (this.attachedTabId !== tabId || tab.view.webContents.isDestroyed()
+        || tab.view.webContents.isLoading() || !isJeevansathiShareProfilePage(reference, tab.view.webContents.getURL())) {
+        throw new Error('The profile page changed or was closed. Nothing was imported.');
+      }
+    };
+    checkIdentity();
+    const state = await tab.view.webContents.executeJavaScript(JEEVANSATHI_SHARE_READY_JS) as { blocked: boolean; loading: boolean; imgs: boolean };
+    checkIdentity();
+    if (state.blocked) throw new Error('Jeevansathi requires login or verification, or the profile is unavailable. Nothing was imported.');
+    if (state.loading || !state.imgs) throw new Error('The profile page is not fully loaded. Nothing was imported.');
+  }
+
+  async captureJeevansathiShare(tabId: string, shareUrl: string): Promise<{ image: Uint8Array; profileText: string }> {
+    const tab = this.tabs.get(tabId);
+    if (!tab) throw new Error('The browser tab is no longer available.');
+    if (this.crawling || this.shareCaptureRunning) throw new Error('A capture is already in progress.');
+    const wc = tab.view.webContents;
+    this.shareCaptureRunning = true;
+    try {
+      return await captureJeevansathiShareProfile({
+        getURL: () => wc.getURL(),
+        isDestroyed: () => wc.isDestroyed(),
+        isLoading: () => wc.isLoading(),
+        capturePage: async () => {
+          try {
+            return { toPNG: await this.captureFullPagePng(wc, JEEVANSATHI_SHARE_PROFILE_CLIP_JS, JEEVANSATHI_SHARE_READY_JS) };
+          } catch (error) {
+            if (error instanceof Error && error.message.includes('not fully loaded')) {
+              throw new Error('The profile is still loading or could not be separated from the sidebar. Nothing was imported.');
+            }
+            throw error;
+          }
+        },
+      }, shareUrl, async () => {
+        await this.waitForWebContentsSettle(tab);
+        for (let i = 0; i < 40; i++) {
+          if (this.activeTabId !== tabId || wc.isDestroyed()) throw new Error('The profile tab was changed or closed. Nothing was imported.');
+          if (this.visible && this.attachedTabId === tabId && !wc.isLoading()) {
+            if (!wc.getURL() || wc.getURL() === 'about:blank') { await sleep(500); continue; }
+            if (!isJeevansathiShareProfilePage(shareUrl, wc.getURL())) {
+              throw new Error('The share link did not open the requested profile. Nothing was imported.');
+            }
+            const state = await wc.executeJavaScript(JEEVANSATHI_SHARE_READY_JS) as { blocked: boolean; loading: boolean; imgs: boolean };
+            if (state.blocked) throw new Error('Jeevansathi requires login or verification, or the profile is unavailable. Nothing was imported.');
+            if (!state.loading && state.imgs) return;
+          }
+          await sleep(500);
+        }
+        if (!this.visible) throw new Error(SHARE_BROWSER_HIDDEN_ERROR);
+        throw new Error('The profile page did not finish loading. Nothing was imported.');
+      }, () => this.checkJeevansathiSharePage(tabId, shareUrl),
+      () => wc.executeJavaScript(JEEVANSATHI_SHARE_PROFILE_TEXT_JS) as Promise<MatchmakerShareProfileSnapshot | null>);
+    } finally {
+      this.shareCaptureRunning = false;
+    }
+  }
+
   // 2026-12-24: the Matches viewer keeps three cards (previous, current, next)
   // in a horizontally translated list; the current one is the card whose `ID - …`
   // label is nearest the middle of the window. Reads rendered text only, to
@@ -1466,7 +1543,9 @@ export class BrowserViewManager extends EventEmitter {
       if (!ready) throw new MatchmakerNotReadyError();
       // Fixed-position layers (upsell popups, chat bars) paint over the middle
       // of a tall capture; hide them for the shot and restore them afterwards.
-      await evaluate(`window.__mmHidden = Array.from(document.querySelectorAll('body *')).filter((el) => getComputedStyle(el).position === 'fixed' && !el.contains(document.querySelector('h1'))).map((el) => { const prev = el.style.getPropertyValue('visibility'); el.style.setProperty('visibility', 'hidden', 'important'); return [el, prev]; }); true`);
+      await evaluate(`window.__mmHidden = Array.from(document.querySelectorAll('body *')).filter((el) => { const position = getComputedStyle(el).position; return (position === 'fixed' && !el.contains(document.querySelector('h1')))${clipExpression
+        // 2026-12-27: short sticky action bars covered the header of cropped captures.
+        ? ` || (position === 'sticky' && el.offsetHeight < 200 && !/ID\\s*-/.test(el.textContent || ''))` : ''}; }).map((el) => { const prev = el.style.getPropertyValue('visibility'); el.style.setProperty('visibility', 'hidden', 'important'); return [el, prev]; }); true`);
       restoreOverlays = () => evaluate(`(window.__mmHidden || []).forEach(([el, prev]) => prev ? el.style.setProperty('visibility', prev) : el.style.removeProperty('visibility')); window.__mmHidden = []; true`);
       const metrics = await wc.debugger.sendCommand('Page.getLayoutMetrics') as { cssContentSize: { width: number; height: number } };
       // 2026-12-24: a clip expression (page is scrolled to the top by now, so
@@ -1475,9 +1554,11 @@ export class BrowserViewManager extends EventEmitter {
         ? await evaluate(clipExpression) as { x: number; y: number; width: number; height: number; scale?: number } | null
         : { x: 0, y: 0, width: Math.ceil(metrics.cssContentSize.width), height: Math.ceil(metrics.cssContentSize.height) };
       if (!box || box.width <= 0 || box.height <= 0) throw new MatchmakerNotReadyError();
+      if (clipExpression && box.height > MAX_PX) throw new MatchmakerSkipLink('The profile is too tall to capture completely. Nothing was imported.');
       const width = Math.ceil(box.width);
       const height = Math.min(Math.ceil(box.height), MAX_PX);
-      let scale = Math.min(box.scale ?? 2, MAX_PX / height);
+      const devicePixelRatio = await evaluate('window.devicePixelRatio || 1') as number;
+      let scale = matchmakerScreenshotScale(width, height, devicePixelRatio, box.scale ?? 2);
       for (let attempt = 0; attempt < 4; attempt++) {
         const shot = await wc.debugger.sendCommand('Page.captureScreenshot', {
           format: 'png',
@@ -1485,10 +1566,21 @@ export class BrowserViewManager extends EventEmitter {
           clip: { x: Math.max(0, Math.floor(box.x)), y: Math.max(0, Math.floor(box.y)), width, height, scale },
         }) as { data: string };
         const png = Buffer.from(shot.data, 'base64');
-        if (png.byteLength <= LIMIT || attempt === 3) return () => new Uint8Array(png);
+        const decoded = nativeImage.createFromBuffer(png);
+        if (decoded.isEmpty()) throw new MatchmakerSkipLink('The profile screenshot could not be decoded. Nothing was imported.');
+        const dimensions = decoded.getSize();
+        if (dimensions.width > MAX_PX || dimensions.height > MAX_PX) {
+          scale *= MAX_PX * 0.95 / Math.max(dimensions.width, dimensions.height);
+          continue;
+        }
+        if (png.byteLength <= LIMIT) return () => new Uint8Array(png);
         scale /= 2;
       }
+      throw new MatchmakerSkipLink('The profile screenshot exceeds capture limits. Nothing was imported.');
     } catch (error) {
+      // 2026-12-27: a refused capture must not fall back to the visible area,
+      // which would be saved as if it were the whole profile. A crawl skips it.
+      if (error instanceof MatchmakerSkipLink) throw error;
       if (error instanceof MatchmakerNotReadyError) throw new Error('The profile page was not fully loaded; nothing was captured.');
       // A cropped card must never fall back to the visible window: it would show
       // the neighbouring cards under this card's ID.
@@ -1505,6 +1597,7 @@ export class BrowserViewManager extends EventEmitter {
 
   private crawlCancelled = false;
   private crawling = false;
+  private shareCaptureRunning = false;
 
   stopMatchmakerCrawl(): boolean {
     this.crawlCancelled = true;
@@ -1523,7 +1616,7 @@ export class BrowserViewManager extends EventEmitter {
   ) {
     const tab = this.getActiveTab();
     if (!tab) throw new Error('Open a results page in the browser first.');
-    if (this.crawling) throw new Error('A capture run is already in progress.');
+    if (this.crawling || this.shareCaptureRunning) throw new Error('A capture is already in progress.');
     const wc = tab.view.webContents;
     const folder = path.join(app.getPath('downloads'), 'Matchmaker');
     fs.mkdirSync(folder, { recursive: true });

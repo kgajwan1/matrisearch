@@ -1,4 +1,55 @@
-import { matchmakerSourceFromProfileUrl } from './matchmaker.js';
+import { matchmakerJeevansathiShareIdentity, matchmakerJeevansathiShareReference, matchmakerSourceFromProfileUrl } from './matchmaker.js';
+
+export function isJeevansathiShareProfilePage(shareUrl: string, currentUrl: string): boolean {
+  const shareReference = matchmakerJeevansathiShareReference(shareUrl);
+  const currentReference = matchmakerJeevansathiShareReference(currentUrl);
+  if (!shareReference || !currentReference || matchmakerJeevansathiShareIdentity(shareReference) !== matchmakerJeevansathiShareIdentity(currentReference)) return false;
+  const currentPath = new URL(currentReference).pathname;
+  return currentPath === new URL(shareReference).pathname || /^\/profile-detail\/profileSharing\/?$/i.test(currentPath);
+}
+
+export function matchmakerScreenshotScale(width: number, height: number, devicePixelRatio: number, desiredScale: number): number {
+  if (![width, height, devicePixelRatio, desiredScale].every((value) => Number.isFinite(value) && value > 0)) {
+    throw new Error('Invalid screenshot dimensions or scale.');
+  }
+  return Math.min(desiredScale, 16000 / (Math.max(width, height) * devicePixelRatio));
+}
+
+// 2026-12-27: the shared-profile page places the viewer's own profile and ads
+// beside the candidate; capture only an ancestor containing the candidate and
+// the final preferences section, and refuse a page-wide ancestor.
+const JEEVANSATHI_SHARE_PROFILE_NODE_JS = `(() => {
+  const leaves = Array.from(document.querySelectorAll('*')).filter((el) => el.children.length === 0);
+  const ids = leaves.filter((el) => /^ID\\s*-\\s*[A-Za-z0-9]+$/i.test((el.textContent || '').trim()))
+    .map((el) => ({ el, box: el.getBoundingClientRect() }))
+    .filter(({ box }) => box.width > 0 && box.height > 0)
+    .sort((a, b) => Math.abs(a.box.left + a.box.width / 2 - innerWidth / 2) - Math.abs(b.box.left + b.box.width / 2 - innerWidth / 2));
+  const id = ids[0];
+  if (!id || Math.abs(id.box.left + id.box.width / 2 - innerWidth / 2) > innerWidth / 3) return null;
+  const endings = leaves.filter((el) => /^who is .{1,24} looking for\\b/i.test((el.textContent || '').trim()));
+  for (let node = id.el.parentElement; node && node !== document.body; node = node.parentElement) {
+    if (!endings.some((ending) => node.contains(ending))) continue;
+    const box = node.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0 || box.width > innerWidth * 0.85) return null;
+    return { node, label: id.el };
+  }
+  return null;
+})()`;
+
+export const JEEVANSATHI_SHARE_PROFILE_CLIP_JS = `(() => {
+  const found = ${JEEVANSATHI_SHARE_PROFILE_NODE_JS};
+  if (!found) return null;
+  const box = found.node.getBoundingClientRect();
+  return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height, scale: 2 / (window.devicePixelRatio || 1) };
+})()`;
+
+export const JEEVANSATHI_SHARE_PROFILE_TEXT_JS = `(() => {
+  const found = ${JEEVANSATHI_SHARE_PROFILE_NODE_JS};
+  if (!found) return null;
+  const box = found.node.getBoundingClientRect();
+  return { id: found.label.textContent.trim().replace(/^ID\\s*-\\s*/i, ''), text: found.node.innerText,
+    x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height };
+})()`;
 
 export interface MatchmakerProfileWebContents {
   getURL(): string;
@@ -30,6 +81,54 @@ export async function captureMatchmakerProfileScreenshot(
     throw new Error('The profile screenshot is empty or too large to process.');
   }
   return { url, image: new Uint8Array(png) };
+}
+
+export interface MatchmakerShareProfileSnapshot {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export async function captureJeevansathiShareProfile(
+  webContents: MatchmakerProfileWebContents,
+  shareUrl: string,
+  waitForPage: () => Promise<void>,
+  checkPage: () => Promise<void>,
+  readProfile: () => Promise<MatchmakerShareProfileSnapshot | null>,
+): Promise<{ image: Uint8Array; profileText: string }> {
+  const reference = matchmakerJeevansathiShareReference(shareUrl);
+  if (!reference) throw new Error('Enter a valid Jeevansathi share link.');
+  const checkIdentity = () => {
+    if (webContents.isDestroyed() || webContents.isLoading() || !isJeevansathiShareProfilePage(reference, webContents.getURL())) {
+      throw new Error('The share link did not open the requested profile, or the page changed. Nothing was imported.');
+    }
+  };
+  await waitForPage();
+  checkIdentity();
+  await checkPage();
+  checkIdentity();
+  const before = await readProfile();
+  if (!before || !/^[A-Za-z0-9]+$/.test(before.id) || before.text.trim().length < 300
+    || ![before.x, before.y, before.width, before.height].every(Number.isFinite)
+    || before.width <= 0 || before.height <= 0) {
+    throw new Error('The profile text could not be isolated. Nothing was imported.');
+  }
+  checkIdentity();
+  const image = (await webContents.capturePage()).toPNG();
+  checkIdentity();
+  await checkPage();
+  checkIdentity();
+  const after = await readProfile();
+  checkIdentity();
+  if (!after || before.id !== after.id || before.text !== after.text
+    || before.x !== after.x || before.y !== after.y || before.width !== after.width || before.height !== after.height) {
+    throw new Error('The profile changed during capture. Nothing was imported.');
+  }
+  if (image.byteLength === 0 || image.byteLength > 8 * 1024 * 1024) throw new Error('The profile screenshot is empty or too large to process.');
+  return { image: new Uint8Array(image), profileText: before.text };
 }
 
 // 2026-12-24: capture-only crawl of the profiles listed on a results page the

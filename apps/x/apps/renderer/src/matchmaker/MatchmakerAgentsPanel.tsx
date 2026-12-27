@@ -8,7 +8,7 @@ import type {
   MatchmakerPreferenceState,
   MatchmakerPreferenceSuggestion,
 } from '@x/shared/dist/matchmaker.js';
-import { isMatchmakerJeevansathiViewerUrl, matchmakerJeevansathiShareIdentity, matchmakerJeevansathiShareReference } from '@x/shared/dist/matchmaker.js';
+import { isMatchmakerJeevansathiViewerUrl, matchmakerJeevansathiShareIdentity, matchmakerSourceFromProfileUrl, matchmakerJeevansathiShareReference } from '@x/shared/dist/matchmaker.js';
 import { calculateMatchmakerCompatibility } from '@x/shared/dist/matchmaker-compatibility.js';
 import { Button, TextButton } from '@/components/kit/button';
 import { Card } from '@/components/kit/card';
@@ -44,6 +44,42 @@ function isMatchmakerPage(value: string): value is MatchmakerPage {
 
 function isMatchmakerIntakeSource(value: string): value is MatchmakerIntakeSource {
   return Object.prototype.hasOwnProperty.call(MATCHMAKER_INTAKE_SOURCES, value);
+}
+
+function candidateReimportUrl(candidate: MatchmakerCandidate): string | null {
+  const { url, reference } = candidate.source;
+  if (url && reference?.startsWith('jeevansathi-share:')) return url;
+  return reference && matchmakerSourceFromProfileUrl(reference)?.kind === 'shaadi' ? reference : null;
+}
+
+// 2026-12-27 (review): a re-import keeps the replaced text and screenshot; this is where they are read.
+function CandidateSourceHistory({ candidate }: { candidate: MatchmakerCandidate }) {
+  const [screenshots, setScreenshots] = useState<Record<number, string>>({});
+  const [error, setError] = useState('');
+  if (!candidate.sourceHistory?.length) return null;
+  async function show(sourceEvidenceRevision: number) {
+    setError('');
+    try {
+      const { dataUrl } = await window.ipc.invoke('matchmaker:candidates:getScreenshot', { candidateId: candidate.id, sourceEvidenceRevision });
+      if (dataUrl) setScreenshots((shown) => ({ ...shown, [sourceEvidenceRevision]: dataUrl }));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+  return <details className="text-xs open:w-full">
+    <summary className="cursor-pointer text-muted-foreground">Earlier versions ({candidate.sourceHistory.length})</summary>
+    {error && <p role="alert" className="text-destructive">{error}</p>}
+    {candidate.sourceHistory.map((item) => {
+      const replaced = new Date(item.archivedAt).toLocaleString();
+      return <div key={item.evidenceRevision} className="mt-2 space-y-1">
+        <p className="font-medium">Replaced {replaced}</p>
+        <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-sans">{item.originalProfile}</pre>
+        {item.sourceScreenshotPath && (screenshots[item.evidenceRevision]
+          ? <img src={screenshots[item.evidenceRevision]} alt={`Screenshot replaced ${replaced}`} className="max-h-96 overflow-auto" />
+          : <Button variant="outline" size="sm" onClick={() => void show(item.evidenceRevision)}>View earlier screenshot</Button>)}
+      </div>;
+    })}
+  </details>;
 }
 
 function CandidateScreenshotPreview({ candidate }: { candidate: MatchmakerCandidate }) {
@@ -184,7 +220,11 @@ function ModelStatusCard({ model, onRefresh }: {
   </Card>;
 }
 
-export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpenProfile: (url: string) => void; active?: boolean }) {
+export function MatchmakerAgentsPanel({ onOpenProfile, onImportShareLink, active = true }: {
+  onOpenProfile: (url: string) => void;
+  onImportShareLink: (url: string, replace?: boolean) => Promise<{ store: MatchmakerCandidateStore; status: 'imported' | 'updated' | 'already-saved' }>;
+  active?: boolean;
+}) {
   const [page, setPage] = useState<MatchmakerPage>('rankings');
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollPositions = useRef<Record<MatchmakerPage, number>>({ rankings: 0, profile: 0, preferences: 0, review: 0, saved: 0 });
@@ -208,6 +248,7 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
   // 2026-12-24 (review): a one-time input for a Jeevansathi Matches share link. It is
   // separate from the Profile URL field, which selecting a saved candidate fills in,
   // and it is cleared after every import so it can never label the next screenshot.
+  const [shaadiLinkInput, setShaadiLinkInput] = useState('');
   const [jeevansathiShareInput, setJeevansathiShareInput] = useState('');
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<MatchmakerCandidate | null>(null);
@@ -216,6 +257,7 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
   const [importing, setImporting] = useState(false);
   const [namesSummary, setNamesSummary] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmReimportId, setConfirmReimportId] = useState<string | null>(null);
   const [importProgress, setImportProgress] = useState<{ completed: number; total: number; fileName: string } | null>(null);
   const [importSummary, setImportSummary] = useState<{ imported: number; skipped: number; failures: Array<{ fileName: string; error: string }> } | null>(null);
 
@@ -455,6 +497,49 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
   // Same function the importer uses, so the form never accepts what the importer refuses.
   const jeevansathiShareLink = candidateSource === 'jeevansathi'
     && matchmakerJeevansathiShareIdentity(jeevansathiShareInput) !== null;
+
+  async function importShareLink() {
+    setCandidateError('');
+    const shaadi = candidateSource === 'shaadi';
+    const link = (shaadi ? shaadiLinkInput : jeevansathiShareInput).trim();
+    if (shaadi ? matchmakerSourceFromProfileUrl(link)?.kind !== 'shaadi' : !jeevansathiShareLink) {
+      setCandidateError(shaadi ? 'Enter a valid Shaadi.com profile link.' : 'Enter a valid Jeevansathi share link with a username parameter.');
+      return;
+    }
+    setImporting(true);
+    setImportSummary(null);
+    try {
+      const result = await onImportShareLink(link);
+      setCandidateStore(result.store);
+      setSelectedCandidateId(null);
+      setSelectedCandidate(null);
+      if (shaadi) setShaadiLinkInput('');
+      else setJeevansathiShareInput('');
+      setImportSummary({ imported: result.status === 'imported' ? 1 : 0, skipped: result.status === 'already-saved' ? 1 : 0, failures: [] });
+    } catch (error) {
+      setCandidateError(errorMessage(error));
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function reimportCandidate(candidateId: string, shareUrl: string) {
+    setCandidateError('');
+    setConfirmReimportId(null);
+    setImporting(true);
+    try {
+      const result = await onImportShareLink(shareUrl, true);
+      setCandidateStore(result.store);
+      if (selectedCandidateId === candidateId) {
+        setSelectedCandidateId(null);
+        setSelectedCandidate(null);
+      }
+    } catch (error) {
+      setCandidateError(errorMessage(error));
+    } finally {
+      setImporting(false);
+    }
+  }
 
   async function importScreenshots() {
     setCandidateError('');
@@ -716,17 +801,32 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
             <Input
               aria-label="Jeevansathi share link"
               type="url"
-              placeholder="Share link of one Matches profile (only for a single screenshot)"
+              placeholder="Share link of one Jeevansathi profile"
               value={jeevansathiShareInput}
               onChange={(event) => setJeevansathiShareInput(event.target.value)}
             />
           )}
+          {candidateSource === 'shaadi' && (
+            <Input
+              aria-label="Shaadi.com profile link"
+              type="url"
+              placeholder="Link of one Shaadi.com profile"
+              value={shaadiLinkInput}
+              onChange={(event) => setShaadiLinkInput(event.target.value)}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-2">
+            {candidateSource === 'shaadi' && <Button disabled={busy || importing || !shaadiLinkInput.trim()} onClick={() => void importShareLink()}>
+              {importing ? 'Importing…' : 'Import from profile link'}
+            </Button>}
+            {candidateSource === 'jeevansathi' && <Button disabled={busy || importing || !jeevansathiShareInput.trim()} onClick={() => void importShareLink()}>
+              {importing ? 'Importing…' : 'Import from share link'}
+            </Button>}
             <Button variant="outline" disabled={busy || importing} onClick={() => void importScreenshots()}>
               {importing ? 'Importing screenshots…' : 'Import profile screenshots'}
             </Button>
             <span className="text-xs text-muted-foreground">{jeevansathiShareLink
-              ? 'Share link recognized: choose one PNG of that profile. Its text is read on this device with OCR.'
+              ? 'Import the share link automatically, which reads the text from the page, or choose one PNG of that profile, which is read on this device with OCR.'
               : 'Choose multiple PNGs; the picker opens in Downloads/Matchmaker. Text is read on this device with OCR, and the site is taken from each file name.'}{!jeevansathiShareLink && candidateSource === 'jeevansathi' ? " For a screenshot from Jeevansathi Matches, paste that profile's share link in the share-link box first." : ''}</span>
           </div>
           {importProgress && <p role="status" className="text-sm text-muted-foreground">Importing {importProgress.completed} of {importProgress.total}: {importProgress.fileName}</p>}
@@ -781,6 +881,14 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" size="sm" disabled={busy || importing} onClick={() => selectCandidate(candidate)}>{candidate.analysis ? 'Select to review' : 'Select to analyze'}</Button>
+                    {candidateReimportUrl(candidate) && (confirmReimportId === candidate.id ? (
+                      <>
+                        <Button size="sm" disabled={busy || importing} onClick={() => void reimportCandidate(candidate.id, candidateReimportUrl(candidate)!)}>Confirm re-import (clears analysis)</Button>
+                        <Button variant="outline" size="sm" onClick={() => setConfirmReimportId(null)}>Keep current</Button>
+                      </>
+                    ) : (
+                      <Button variant="outline" size="sm" disabled={busy || importing} onClick={() => setConfirmReimportId(candidate.id)}>Re-import</Button>
+                    ))}
                     {confirmDeleteId === candidate.id ? (
                       <>
                         <Button variant="destructive" size="sm" disabled={busy || importing} onClick={() => void deleteCandidate(candidate.id)}>Confirm delete</Button>
@@ -796,7 +904,8 @@ export function MatchmakerAgentsPanel({ onOpenProfile, active = true }: { onOpen
                     <summary className="cursor-pointer text-muted-foreground">Read full captured profile</summary>
                     <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap font-sans text-xs">{candidate.originalProfile}</pre>
                   </details>
-                  <CandidateScreenshotPreview candidate={candidate} />
+                  <CandidateScreenshotPreview key={candidate.evidenceRevision} candidate={candidate} />
+                  <CandidateSourceHistory candidate={candidate} />
                 </div>
               </Card>
             ))}

@@ -50,6 +50,12 @@ function parseStore(value: unknown): MatchmakerCandidateStore {
       || JSON.stringify(latestRevision.analysis) !== JSON.stringify(candidate.analysis)) {
       throw new Error(`Candidate evidence history does not end at its active revision: ${candidate.id}`);
     }
+    const historicalRevisions = (candidate.sourceHistory ?? []).map((item) => item.evidenceRevision);
+    if (new Set(historicalRevisions).size !== historicalRevisions.length
+      || historicalRevisions.some((revision) => revision >= candidate.evidenceRevision
+        || !candidate.evidenceRevisions.some((item) => item.revision === revision))) {
+      throw new Error(`Candidate source history references an invalid evidence revision: ${candidate.id}`);
+    }
   }
   for (const assessment of store.assessments) {
     const candidate = candidatesById.get(assessment.candidateId);
@@ -113,14 +119,22 @@ export function loadMatchmakerCandidateStore(): MatchmakerCandidateStore {
   return readStore();
 }
 
-export function loadMatchmakerCandidateScreenshot(candidateId: string): Uint8Array | null {
+export function loadMatchmakerCandidateScreenshot(candidateId: string, sourceEvidenceRevision?: number): Uint8Array | null {
   const candidate = findCandidate(readStore(), candidateId);
-  if (!candidate.sourceScreenshotPath) return null;
+  const historical = sourceEvidenceRevision === undefined ? undefined
+    : candidate.sourceHistory?.find((item) => item.evidenceRevision === sourceEvidenceRevision);
+  if (sourceEvidenceRevision !== undefined && !historical) throw new Error('Candidate source revision not found.');
+  const screenshotPath = historical ? historical.sourceScreenshotPath : candidate.sourceScreenshotPath;
+  if (!screenshotPath) return null;
   const expectedPath = path.join(SCREENSHOT_RELATIVE_DIR, `${candidate.id}.png`);
-  if (candidate.sourceScreenshotPath !== expectedPath) {
+  const filename = path.basename(screenshotPath);
+  const prefix = `${candidate.id}-source-`;
+  const versioned = screenshotPath === path.join(SCREENSHOT_RELATIVE_DIR, filename)
+    && filename.startsWith(prefix) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$/i.test(filename.slice(prefix.length));
+  if (screenshotPath !== expectedPath && !versioned) {
     throw new Error(`Candidate screenshot path is invalid: ${candidate.id}`);
   }
-  return new Uint8Array(fs.readFileSync(path.join(WorkDir, expectedPath)));
+  return new Uint8Array(fs.readFileSync(path.join(WorkDir, screenshotPath)));
 }
 
 export function loadMatchmakerCandidatePhotos(candidateId: string): Array<{ bytes: Uint8Array; mimeType: string; blurred: boolean }> {
@@ -140,6 +154,13 @@ export function loadMatchmakerCandidatePhotos(candidateId: string): Array<{ byte
   });
 }
 
+// Blurred placeholders are marked in the file name so the flag survives
+// without widening the candidate record.
+function candidatePhotoPaths(id: string, photos: MatchmakerCandidatePhotoInput[] = []): string[] {
+  return photos.map((photo, index) =>
+    path.join(PHOTO_RELATIVE_DIR, `${id}-${index + 1}${photo.blurred ? '-blur' : ''}.${photo.extension}`));
+}
+
 export function createMatchmakerCandidate(input: {
   originalProfile: string;
   source: MatchmakerCandidateSource;
@@ -154,10 +175,7 @@ export function createMatchmakerCandidate(input: {
   const sourceScreenshotPath = input.screenshot
     ? path.join(SCREENSHOT_RELATIVE_DIR, `${id}.png`)
     : undefined;
-  // Blurred placeholders are marked in the file name so the flag survives
-  // without widening the candidate record.
-  const photoPaths = (input.photos ?? []).map((photo, index) =>
-    path.join(PHOTO_RELATIVE_DIR, `${id}-${index + 1}${photo.blurred ? '-blur' : ''}.${photo.extension}`));
+  const photoPaths = candidatePhotoPaths(id, input.photos);
   const candidate = MatchmakerCandidateSchema.parse({
     id,
     createdAt: now,
@@ -247,7 +265,7 @@ export function deleteMatchmakerCandidate(candidateId: string): MatchmakerCandid
   store.reviewDecisions = store.reviewDecisions.filter((item) => item.candidateId !== candidateId);
   store.feedback = store.feedback.filter((item) => !removedDecisions.has(item.reviewDecisionId));
   const written = writeStore(store);
-  const files = [candidate.sourceScreenshotPath, ...(candidate.photoPaths ?? [])].filter((item): item is string => Boolean(item));
+  const files = [...new Set([candidate.sourceScreenshotPath, ...(candidate.sourceHistory ?? []).map((item) => item.sourceScreenshotPath), ...(candidate.photoPaths ?? [])].filter((item): item is string => Boolean(item)))];
   for (const relative of files) {
     // Only ever delete inside the two Matchmaker folders, whatever the record says.
     const full = path.resolve(WorkDir, relative);
@@ -279,6 +297,59 @@ export function replaceMatchmakerCandidateProfile(
   candidate.updatedAt = now;
   candidate.evidenceRevisions.push({ revision: candidate.evidenceRevision, createdAt: now, facts: [], unansweredQuestions: [] });
   return writeStore(store);
+}
+
+export function reimportMatchmakerCandidateProfile(input: {
+  expectedCandidate: MatchmakerCandidate;
+  source: MatchmakerCandidateSource;
+  profileText: string;
+  screenshot: Uint8Array;
+  displayName?: string;
+  photos?: MatchmakerCandidatePhotoInput[];
+}): { candidate: MatchmakerCandidate; store: MatchmakerCandidateStore } {
+  const store = readStore();
+  const candidate = findCandidate(store, input.expectedCandidate.id);
+  if (JSON.stringify(candidate) !== JSON.stringify(input.expectedCandidate)) throw new Error('The saved candidate changed during import. Try again.');
+  const source = MatchmakerCandidateSourceSchema.parse(input.source);
+  if (!source.reference || source.reference !== candidate.source.reference) throw new Error('The imported profile does not match the saved candidate.');
+  if (!input.profileText.trim() || input.screenshot.byteLength === 0) throw new Error('The imported profile or screenshot is empty.');
+
+  const now = new Date().toISOString();
+  const screenshotPath = path.join(SCREENSHOT_RELATIVE_DIR, `${candidate.id}-source-${randomUUID()}.png`);
+  candidate.sourceHistory = [...(candidate.sourceHistory ?? []), {
+    archivedAt: now,
+    evidenceRevision: candidate.evidenceRevision,
+    originalProfile: candidate.originalProfile,
+    source: candidate.source,
+    ...(candidate.sourceScreenshotPath ? { sourceScreenshotPath: candidate.sourceScreenshotPath } : {}),
+  }];
+  candidate.originalProfile = input.profileText;
+  candidate.source = source;
+  candidate.sourceScreenshotPath = screenshotPath;
+  if (input.displayName) candidate.displayName = input.displayName;
+  candidate.facts = [];
+  candidate.unansweredQuestions = [];
+  candidate.analysis = undefined;
+  candidate.evidenceRevision += 1;
+  candidate.updatedAt = now;
+  candidate.evidenceRevisions.push({ revision: candidate.evidenceRevision, createdAt: now, facts: [], unansweredQuestions: [] });
+  // 2026-12-27: history keeps no photos, so a re-import only fills a gap and never replaces them.
+  const photos = candidate.photoPaths?.length ? [] : input.photos ?? [];
+  const photoPaths = candidatePhotoPaths(candidate.id, photos);
+  if (photoPaths.length) candidate.photoPaths = photoPaths;
+  writeCandidateScreenshot(path.join(WorkDir, screenshotPath), input.screenshot);
+  photos.forEach((photo, index) => {
+    const file = path.join(WorkDir, photoPaths[index]);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, photo.bytes);
+  });
+  try {
+    const written = writeStore(store);
+    return { candidate: findCandidate(written, candidate.id), store: written };
+  } catch (error) {
+    for (const file of [screenshotPath, ...photoPaths]) fs.rmSync(path.join(WorkDir, file), { force: true });
+    throw error;
+  }
 }
 
 export function correctMatchmakerCandidateFact(
