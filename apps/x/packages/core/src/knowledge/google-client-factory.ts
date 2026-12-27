@@ -1,5 +1,6 @@
 import { OAuth2Client } from 'google-auth-library';
-import { google, gmail_v1, type Common } from 'googleapis';
+import { gmail as gmailApi, gmail_v1 } from '@googleapis/gmail';
+import type { GaxiosError } from 'googleapis-common';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { WorkDir } from '../config/config.js';
@@ -382,7 +383,7 @@ export class GoogleClientFactory {
      */
     static gmailClient(auth: OAuth2Client): gmail_v1.Gmail {
         const coordinator = this.readCoordinator(auth);
-        const observeRateLimit = (error: Common.GaxiosError) => {
+        const observeRateLimit = (error: GaxiosError) => {
             const deadline = rateLimitDeadlineMs(error);
             const active = this.activeReads?.coordinator === coordinator;
             const until = active ? noteGmailRateLimit(error) : deadline ?? Date.now() + 60_000;
@@ -390,7 +391,7 @@ export class GoogleClientFactory {
             console.warn(`[Gmail] rate limited — mailbox reads paused until ${new Date(until).toISOString()}`);
             return until;
         };
-        return google.gmail({
+        return gmailApi({
             version: 'v1',
             auth,
             adapter: async (options, defaultAdapter) => {
@@ -402,7 +403,7 @@ export class GoogleClientFactory {
                         response,
                         status: response.status,
                         message: typeof data === 'string' ? data : data?.error?.message ?? '',
-                    } as Common.GaxiosError;
+                    } as GaxiosError;
                     if (isRateLimitError(error)) retryDeadline = observeRateLimit(error);
                     return response;
                 };

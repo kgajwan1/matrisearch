@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Common } from 'googleapis';
+import type { GaxiosError } from 'googleapis-common';
 import {
     IN_REQUEST_RETRY_FALLBACK_MS,
     gmailCooldownInfo,
@@ -23,7 +23,7 @@ function gaxiosError(opts: {
     reasons?: string[];
     dataMessage?: string;
     dataRaw?: string;
-} = {}): Common.GaxiosError {
+} = {}): GaxiosError {
     return {
         message: opts.message ?? 'Request failed',
         status: opts.status,
@@ -38,7 +38,7 @@ function gaxiosError(opts: {
                 },
             },
         },
-    } as unknown as Common.GaxiosError;
+    } as unknown as GaxiosError;
 }
 
 beforeEach(() => {

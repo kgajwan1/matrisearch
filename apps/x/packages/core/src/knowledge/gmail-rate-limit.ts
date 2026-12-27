@@ -1,4 +1,4 @@
-import type { Common } from 'googleapis';
+import type { GaxiosError } from 'googleapis-common';
 
 /**
  * Gmail rate-limit detection and the cross-cycle cooldown (the follow-up
@@ -65,7 +65,7 @@ let cooldownSource: GmailCooldownSource = 'default';
 let strikes = 0;
 
 /** 429 anywhere, or Gmail's alternate 403-with-rate-limit-reason form. */
-export function isRateLimitError(err: Common.GaxiosError): boolean {
+export function isRateLimitError(err: GaxiosError): boolean {
     const status = err.response?.status ?? err.status;
     if (status === 429) return true;
     if (status !== 403) return false;
@@ -74,7 +74,7 @@ export function isRateLimitError(err: Common.GaxiosError): boolean {
 }
 
 /** Tolerates both fetch Headers (gaxios v7) and plain-object headers. */
-function headerValue(err: Common.GaxiosError, name: string): string | null {
+function headerValue(err: GaxiosError, name: string): string | null {
     const headers = err.response?.headers as unknown;
     if (!headers) return null;
     if (typeof (headers as Headers).get === 'function') return (headers as Headers).get(name);
@@ -111,7 +111,7 @@ function parseRetryAfterTimestamp(text: string, now: number): number | null {
  * seconds or HTTP-date) first, then the "Retry after <timestamp>" Gmail
  * embeds in the error message and/or response body.
  */
-export function rateLimitDeadlineMs(err: Common.GaxiosError, now: number = Date.now()): number | null {
+export function rateLimitDeadlineMs(err: GaxiosError, now: number = Date.now()): number | null {
     const header = headerValue(err, 'retry-after');
     if (header) {
         const seconds = Number(header);
@@ -132,7 +132,7 @@ export function rateLimitDeadlineMs(err: Common.GaxiosError, now: number = Date.
  * outlasts IN_REQUEST_RETRY_CAP_MS — then retrying in-request is pointless
  * (and burns another quota-counted call): fail fast and cool down instead.
  */
-export function inRequestRetryWaitMs(err: Common.GaxiosError, now: number = Date.now()): number | null {
+export function inRequestRetryWaitMs(err: GaxiosError, now: number = Date.now()): number | null {
     const deadline = rateLimitDeadlineMs(err, now);
     if (deadline === null) return IN_REQUEST_RETRY_FALLBACK_MS;
     const wait = deadline - now;
@@ -146,7 +146,7 @@ export function inRequestRetryWaitMs(err: Common.GaxiosError, now: number = Date
  * armed from the per-episode ladder — but an active cooldown is never
  * extended by our own guesses. Returns the cooldown end (epoch ms).
  */
-export function noteGmailRateLimit(err: Common.GaxiosError, now: number = Date.now()): number {
+export function noteGmailRateLimit(err: GaxiosError, now: number = Date.now()): number {
     const deadline = rateLimitDeadlineMs(err, now);
     if (deadline !== null) {
         const until = Math.min(deadline, now + DEADLINE_CAP_MS);

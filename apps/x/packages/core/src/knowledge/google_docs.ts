@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { google, drive_v3 as drive } from 'googleapis';
+import { drive as driveApi, drive_v3 as drive } from '@googleapis/drive';
+import { OAuth2Client } from 'google-auth-library';
 import { resolveWorkspacePath } from '../workspace/workspace.js';
 import { GoogleClientFactory } from './google-client-factory.js';
 
@@ -124,7 +125,7 @@ export async function getGoogleDocLink(relPath: string): Promise<GoogleDocLink |
 async function getDriveClient() {
   const auth = await GoogleClientFactory.getClient();
   if (!auth) throw new Error('Google is not connected.');
-  return google.drive({ version: 'v3', auth });
+  return driveApi({ version: 'v3', auth });
 }
 
 // Build a Drive client from a raw OAuth access token, bypassing the stored
@@ -133,9 +134,9 @@ async function getDriveClient() {
 // no stored connection, Picker API key, or appId involved. Read/export only;
 // the token is short-lived and used immediately, so no refresh is wired up.
 function driveClientFromToken(accessToken: string) {
-  const auth = new google.auth.OAuth2();
+  const auth = new OAuth2Client();
   auth.setCredentials({ access_token: accessToken });
-  return google.drive({ version: 'v3', auth });
+  return driveApi({ version: 'v3', auth });
 }
 
 // Get the file as .docx bytes: a native Google Doc is exported; an uploaded

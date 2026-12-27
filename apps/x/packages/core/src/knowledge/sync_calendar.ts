@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { google, calendar_v3 as cal, drive_v3 as drive } from 'googleapis';
+import { calendar as calendarApi, calendar_v3 as cal } from '@googleapis/calendar';
+import { drive as driveApi, drive_v3 as drive } from '@googleapis/drive';
 import { OAuth2Client } from 'google-auth-library';
 import { NodeHtmlMarkdown } from 'node-html-markdown'
 import { WorkDir } from '../config/config.js';
@@ -329,8 +330,8 @@ async function syncCalendarWindow(auth: OAuth2Client, syncDir: string, lookbackD
 
     console.log(`Syncing calendar from ${timeMin} to ${timeMax} (lookback: ${lookbackDays} days)...`);
 
-    const calendar = google.calendar({ version: 'v3', auth });
-    const drive = google.drive({ version: 'v3', auth });
+    const calendar = calendarApi({ version: 'v3', auth });
+    const drive = driveApi({ version: 'v3', auth });
 
     let runId: string | null = null;
     let runStartedAt = 0;

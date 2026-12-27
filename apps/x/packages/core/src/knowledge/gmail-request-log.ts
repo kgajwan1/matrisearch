@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import type { z } from 'zod';
-import type { Common } from 'googleapis';
+import type { GaxiosError } from 'googleapis-common';
 import type { GmailCallerCategory, ServiceGmailRequestEvent } from '@x/shared/dist/service-events.js';
 import { serviceLogger } from '../services/service_logger.js';
 import { GmailCooldownError } from './gmail-read-coordinator.js';
@@ -77,7 +77,7 @@ export async function traceGmailRequest<T extends { status: number; headers: unk
         throw error;
     } finally {
         const data = response?.data as { error?: { message?: string; errors?: { reason?: string }[] } } | undefined;
-        const error = response ? { response, status: response.status, message: typeof response.data === 'string' ? response.data : data?.error?.message ?? '' } as unknown as Common.GaxiosError : undefined;
+        const error = response ? { response, status: response.status, message: typeof response.data === 'string' ? response.data : data?.error?.message ?? '' } as unknown as GaxiosError : undefined;
         const limited = error ? isRateLimitError(error) : false;
         const deadline = failure instanceof GmailCooldownError ? failure.until : limited && error ? options.retryDeadline?.() ?? rateLimitDeadlineMs(error) : null;
         const providerReason = data?.error?.errors?.find((entry) => entry.reason && PROVIDER_REASONS.has(entry.reason))?.reason;

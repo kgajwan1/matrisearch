@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { gmail_v1 as gmail } from 'googleapis';
+import { gmail_v1 as gmail } from '@googleapis/gmail';
 import { OAuth2Client } from 'google-auth-library';
 import { WorkDir } from '../config/config.js';
 import { getMaxEmails } from '../config/gmail_sync_config.js';
