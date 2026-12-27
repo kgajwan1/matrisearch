@@ -17,11 +17,48 @@ Compatibility rankings are recalculated rather than saved as assessment history.
 
 Sign in to Shaadi.com or Jeevansathi.com yourself in the embedded browser. Import and capture are opt-in; site terms may prohibit automated access and accounts may be suspended. A connection request is sent only after confirmation. See the [Matchmaker implementation plan](apps/x/docs/matchmaker-plan.md) for import behavior and limitations.
 
-## Run the desktop app
+## Install and run the desktop app
+
+### Prerequisites
+
+- **Node.js 22 or later.**
+- **pnpm 10**, the version CI uses: `npm install -g pnpm@10`.
+- **[Ollama](https://ollama.com)** with a Gemma model, for analysis. For example: `ollama pull gemma4:12b` (about 8 GB).
+- **macOS with the Xcode Command Line Tools** (`xcode-select --install`), for reading text from screenshots. Without them, screenshot import is disabled.
+
+### Install
+
+From a clone of this repository:
 
 ```sh
-cd apps/harbor && pnpm install && pnpm -r build
-cd ../x && pnpm install && npm run dev
+cd apps/harbor
+pnpm install
+pnpm -r build
+
+cd ../x
+pnpm install
 ```
 
-Configure a local Ollama Gemma model in the app for analysis. See the [product constitution](CONSTITUTION.md) for the rules governing profile review and the [monorepo guide](AGENTS.md) for workspace conventions.
+Build Harbor first: the desktop workspace links to its packages.
+
+### Run
+
+With Ollama running, from `apps/x`:
+
+```sh
+npm run dev
+```
+
+This builds the libraries, starts the renderer on `localhost:5173`, and opens the desktop app. Stop it with `Ctrl+C`.
+
+### Connect the model
+
+1. Open **Preferences** or **Candidate review** and select **Configure Ollama Gemma**.
+2. In the model settings, connect Ollama and choose your Gemma model as the **Assistant model**.
+3. Select **Refresh model configuration**.
+
+Ollama must run on this computer; Matchmaker does not send candidate data to a remote endpoint.
+
+The app keeps its data in `~/.rowboat`. Set `ROWBOAT_WORKDIR` to use another folder.
+
+See the [product constitution](CONSTITUTION.md) for the rules governing profile review and the [monorepo guide](AGENTS.md) for workspace conventions.
