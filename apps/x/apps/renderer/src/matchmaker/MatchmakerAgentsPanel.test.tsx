@@ -9,8 +9,8 @@ vi.mock('@/components/settings-dialog', () => ({
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-function MatchmakerAgentsPanel({ onOpenProfile = () => undefined, onImportShareLink = async () => ({ store: emptyCandidateStore(), status: 'imported' as const }), active }: { onOpenProfile?: (url: string) => void; onImportShareLink?: (url: string) => Promise<{ store: ReturnType<typeof emptyCandidateStore>; status: 'imported' | 'updated' | 'already-saved' }>; active?: boolean }) {
-  return <Panel onOpenProfile={onOpenProfile} onImportShareLink={onImportShareLink} active={active} />;
+function MatchmakerAgentsPanel({ onOpenProfile = () => undefined, onImportShareLink = async () => ({ store: emptyCandidateStore(), status: 'imported' as const }), onSendRequest = async () => undefined, active }: { onSendRequest?: (url: string, candidateId: string) => Promise<void>; onOpenProfile?: (url: string) => void; onImportShareLink?: (url: string) => Promise<{ store: ReturnType<typeof emptyCandidateStore>; status: 'imported' | 'updated' | 'already-saved' }>; active?: boolean }) {
+  return <Panel onOpenProfile={onOpenProfile} onImportShareLink={onImportShareLink} onSendRequest={onSendRequest} active={active} />;
 }
 
 function emptyPreferences() {
@@ -838,9 +838,14 @@ it('re-imports a share-link profile after confirmation and shows its earlier ver
   });
   vi.stubGlobal('ipc', { invoke, on: vi.fn(() => () => undefined) });
   const importLink = vi.fn(async () => ({ store: emptyCandidateStore(), status: 'updated' as const }));
-  const app = render(<MatchmakerAgentsPanel onImportShareLink={importLink} />);
+  const sendRequest = vi.fn(async () => undefined);
+  const app = render(<MatchmakerAgentsPanel onImportShareLink={importLink} onSendRequest={sendRequest} />);
   openPage(app, 'Saved profiles');
   fireEvent.click(await app.findByText('Earlier versions (1)'));
+  fireEvent.click(app.getByRole('button', { name: 'Send request' }));
+  expect(sendRequest).not.toHaveBeenCalled();
+  fireEvent.click(app.getByRole('button', { name: 'Confirm: send request' }));
+  expect(sendRequest).toHaveBeenCalledWith(url, 'shared');
   expect(app.getByText('Old text')).toBeInTheDocument();
   fireEvent.click(app.getByRole('button', { name: 'View earlier screenshot' }));
   expect(await app.findByRole('img', { name: /Screenshot replaced/ })).toBeInTheDocument();

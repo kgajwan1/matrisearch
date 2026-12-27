@@ -1261,6 +1261,11 @@ export const ipcSchemas = {
     req: z.object({ tabId: z.string().min(1), shareUrl: z.string().min(1), replace: z.boolean().optional() }),
     res: z.object({ store: MatchmakerCandidateStoreSchema, status: z.enum(['imported', 'updated', 'already-saved']) }),
   },
+  // 2026-12-27: one saved candidate per call, pressed by the user.
+  'matchmaker:candidates:sendRequest': {
+    req: z.object({ tabId: z.string().min(1), candidateId: z.string().min(1) }),
+    res: z.object({ status: z.enum(['sent', 'already-sent', 'upgrade-required', 'not-found', 'unconfirmed']) }),
+  },
   // 2026-12-24: the Matches viewer has one URL for every candidate, so the
   // main process reads the card's on-page ID instead. `not-ready` covers "not on
   // the viewer", "card still moving" and "another capture running".

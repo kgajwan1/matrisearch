@@ -199,3 +199,71 @@ export async function runMatchmakerCrawl(deps: MatchmakerCrawlDeps, cap: number)
   }
   return result;
 }
+
+export type MatchmakerRequestPlatform = 'jeevansathi' | 'shaadi';
+export type MatchmakerRequestControl = 'ready' | 'already-sent' | 'upgrade-required' | 'not-found';
+export type MatchmakerRequestResult = 'sent' | 'already-sent' | 'upgrade-required' | 'not-found' | 'unconfirmed';
+
+// 2026-12-27: "Interest" and "Upgrade To Connect" were read off saved captures of
+// each site. The other labels are unverified; a wrong guess ends in `not-found`
+// or `unconfirmed`, never in a different button being clicked.
+const REQUEST_LABELS: Record<MatchmakerRequestPlatform, { send: RegExp; sent: RegExp; upgrade?: RegExp }> = {
+  jeevansathi: { send: /^(send )?interest$/i, sent: /^(interest sent|cancel interest|send reminder|remind|withdraw interest)$/i },
+  shaadi: {
+    send: /^(connect|connect now|send interest|send request)$/i,
+    sent: /^(request sent|invitation sent|connection sent|cancel invitation|cancel request|send reminder|remind)$/i,
+    upgrade: /^upgrade to connect$/i,
+  },
+};
+
+/**
+ * In-page script that reads the send-request control. With `click`, it clicks only
+ * when exactly one visible control carries an unsent label.
+ */
+export function matchmakerRequestControlScript(platform: MatchmakerRequestPlatform, click: boolean): string {
+  const { send, sent, upgrade } = REQUEST_LABELS[platform];
+  return `(() => {
+    const label = (el) => (el.textContent || '').replace(/\\s+/g, ' ').trim();
+    const all = Array.from(document.querySelectorAll('body *')).filter((el) => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    });
+    // The innermost element with the label: an icon button wraps its text.
+    const matching = (pattern) => all.filter((el) => pattern.test(label(el))
+      && !Array.from(el.children).some((child) => pattern.test(label(child))));
+    if (matching(${sent}).length) return 'already-sent';
+    if (${upgrade ? `matching(${upgrade}).length` : 'false'}) return 'upgrade-required';
+    const found = matching(${send});
+    if (found.length !== 1) return 'not-found';
+    ${click ? 'found[0].click();' : ''}
+    return 'ready';
+  })()`;
+}
+
+/**
+ * Sends one request on an open profile. `onProfile` waits for the page and says
+ * whether it still shows the requested person; it is checked before every read.
+ */
+export async function sendMatchmakerRequest(
+  platform: MatchmakerRequestPlatform,
+  page: { onProfile(): Promise<boolean>; run(script: string): Promise<unknown> },
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<MatchmakerRequestResult> {
+  const read = async (click: boolean) => await page.run(matchmakerRequestControlScript(platform, click)) as MatchmakerRequestControl;
+  // The buttons render after the page does.
+  let state: MatchmakerRequestControl = 'not-found';
+  for (let i = 0; i < 20 && state === 'not-found'; i++) {
+    if (i) await sleep(500);
+    if (await page.onProfile()) state = await read(false);
+  }
+  if (state !== 'ready') return state;
+  if (!await page.onProfile()) throw new Error('The profile page changed. Nothing was sent.');
+  const clicked = await read(true);
+  if (clicked !== 'ready') return clicked;
+  // Never click twice: an unrecognized outcome is left for the user to check.
+  for (let i = 0; i < 16; i++) {
+    await sleep(500);
+    if (await read(false) === 'already-sent') return 'sent';
+  }
+  return 'unconfirmed';
+}

@@ -838,6 +838,7 @@ let updateNoticeConsumed = false;
  */
 let jeevansathiViewerImportRunning = false;
 let jeevansathiShareImportRunning = false;
+let matchmakerRequestRunning = false;
 // 2026-12-24 (review): sessions whose Auto-import polling was stopped. A capture
 // already past its delay or OCR checks this before saving, so switching
 // Auto-import off cannot still add a candidate. Bounded: only recent ids matter.
@@ -1895,6 +1896,17 @@ export function setupIpcHandlers() {
         return { status: 'imported' as const, store: result.store };
       } finally {
         jeevansathiShareImportRunning = false;
+      }
+    },
+    'matchmaker:candidates:sendRequest': async (_event, args) => {
+      const candidate = matchmakerCandidates.loadMatchmakerCandidateStore().candidates.find((entry) => entry.id === args.candidateId);
+      if (!candidate) throw new Error('This candidate is no longer saved.');
+      if (matchmakerRequestRunning) throw new Error('A request is already being sent.');
+      matchmakerRequestRunning = true;
+      try {
+        return { status: await browserViewManager.sendMatchmakerRequest(args.tabId, candidate.source) };
+      } finally {
+        matchmakerRequestRunning = false;
       }
     },
     'matchmaker:candidates:stopJeevansathiViewer': async (_event, args) => {

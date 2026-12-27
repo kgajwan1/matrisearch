@@ -46,7 +46,7 @@ function isMatchmakerIntakeSource(value: string): value is MatchmakerIntakeSourc
   return Object.prototype.hasOwnProperty.call(MATCHMAKER_INTAKE_SOURCES, value);
 }
 
-function candidateReimportUrl(candidate: MatchmakerCandidate): string | null {
+function candidateLinkUrl(candidate: MatchmakerCandidate): string | null {
   const { url, reference } = candidate.source;
   if (url && reference?.startsWith('jeevansathi-share:')) return url;
   return reference && matchmakerSourceFromProfileUrl(reference)?.kind === 'shaadi' ? reference : null;
@@ -220,9 +220,10 @@ function ModelStatusCard({ model, onRefresh }: {
   </Card>;
 }
 
-export function MatchmakerAgentsPanel({ onOpenProfile, onImportShareLink, active = true }: {
+export function MatchmakerAgentsPanel({ onOpenProfile, onImportShareLink, onSendRequest, active = true }: {
   onOpenProfile: (url: string) => void;
   onImportShareLink: (url: string, replace?: boolean) => Promise<{ store: MatchmakerCandidateStore; status: 'imported' | 'updated' | 'already-saved' }>;
+  onSendRequest: (profileUrl: string, candidateId: string) => Promise<void>;
   active?: boolean;
 }) {
   const [page, setPage] = useState<MatchmakerPage>('rankings');
@@ -258,6 +259,7 @@ export function MatchmakerAgentsPanel({ onOpenProfile, onImportShareLink, active
   const [namesSummary, setNamesSummary] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmReimportId, setConfirmReimportId] = useState<string | null>(null);
+  const [confirmSendId, setConfirmSendId] = useState<string | null>(null);
   const [importProgress, setImportProgress] = useState<{ completed: number; total: number; fileName: string } | null>(null);
   const [importSummary, setImportSummary] = useState<{ imported: number; skipped: number; failures: Array<{ fileName: string; error: string }> } | null>(null);
 
@@ -881,9 +883,17 @@ export function MatchmakerAgentsPanel({ onOpenProfile, onImportShareLink, active
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" size="sm" disabled={busy || importing} onClick={() => selectCandidate(candidate)}>{candidate.analysis ? 'Select to review' : 'Select to analyze'}</Button>
-                    {candidateReimportUrl(candidate) && (confirmReimportId === candidate.id ? (
+                    {candidateLinkUrl(candidate) && (confirmSendId === candidate.id ? (
                       <>
-                        <Button size="sm" disabled={busy || importing} onClick={() => void reimportCandidate(candidate.id, candidateReimportUrl(candidate)!)}>Confirm re-import (clears analysis)</Button>
+                        <Button size="sm" disabled={busy || importing} onClick={() => { setConfirmSendId(null); void onSendRequest(candidateLinkUrl(candidate)!, candidate.id); }}>Confirm: send request</Button>
+                        <Button variant="outline" size="sm" onClick={() => setConfirmSendId(null)}>Don't send</Button>
+                      </>
+                    ) : (
+                      <Button size="sm" disabled={busy || importing} onClick={() => setConfirmSendId(candidate.id)}>Send request</Button>
+                    ))}
+                    {candidateLinkUrl(candidate) && (confirmReimportId === candidate.id ? (
+                      <>
+                        <Button size="sm" disabled={busy || importing} onClick={() => void reimportCandidate(candidate.id, candidateLinkUrl(candidate)!)}>Confirm re-import (clears analysis)</Button>
                         <Button variant="outline" size="sm" onClick={() => setConfirmReimportId(null)}>Keep current</Button>
                       </>
                     ) : (

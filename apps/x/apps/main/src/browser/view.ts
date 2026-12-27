@@ -11,9 +11,9 @@ import type {
   DisplayMediaRequest,
   HttpAuthRequest,
 } from '@x/shared/dist/browser-control.js';
-import { isMatchmakerJeevansathiViewerUrl, matchmakerCanonicalProfileUrl, matchmakerJeevansathiShareReference, matchmakerProfileId } from '@x/shared/dist/matchmaker.js';
+import { isMatchmakerJeevansathiViewerUrl, matchmakerCanonicalProfileUrl, matchmakerJeevansathiShareReference, matchmakerProfileId, matchmakerSourceFromProfileUrl } from '@x/shared/dist/matchmaker.js';
 import { pickMatchmakerPhotos } from '@x/shared/dist/matchmaker-photos.js';
-import { JEEVANSATHI_SHARE_PROFILE_CLIP_JS, JEEVANSATHI_SHARE_PROFILE_TEXT_JS, MatchmakerSkipLink, captureJeevansathiShareProfile, captureMatchmakerProfileScreenshot, isJeevansathiShareProfilePage, matchmakerScreenshotScale, runMatchmakerCrawl, type MatchmakerShareProfileSnapshot } from '@x/shared/dist/matchmaker-browser.js';
+import { JEEVANSATHI_SHARE_PROFILE_CLIP_JS, JEEVANSATHI_SHARE_PROFILE_TEXT_JS, MatchmakerSkipLink, captureJeevansathiShareProfile, captureMatchmakerProfileScreenshot, isJeevansathiShareProfilePage, matchmakerScreenshotScale, runMatchmakerCrawl, type MatchmakerShareProfileSnapshot, sendMatchmakerRequest, type MatchmakerRequestResult } from '@x/shared/dist/matchmaker-browser.js';
 import { normalizeNavigationTarget } from './navigation.js';
 import { buildBrowserContextMenu } from './context-menu.js';
 import {
@@ -1357,6 +1357,36 @@ export class BrowserViewManager extends EventEmitter {
     } finally {
       this.shareCaptureRunning = false;
     }
+  }
+
+  // 2026-12-27: presses the site's own send button for one saved candidate, on the
+  // user's request. Identity is checked first so it cannot reach someone else.
+  async sendMatchmakerRequest(tabId: string, source: { url?: string; reference?: string }): Promise<MatchmakerRequestResult> {
+    const tab = this.tabs.get(tabId);
+    if (!tab) throw new Error('The browser tab is no longer available.');
+    const wc = tab.view.webContents;
+    const username = source.reference?.startsWith('jeevansathi-share:') ? source.reference.slice('jeevansathi-share:'.length) : null;
+    const shaadi = source.reference ? matchmakerSourceFromProfileUrl(source.reference) : null;
+    if (username ? !source.url : shaadi?.kind !== 'shaadi') throw new Error('This profile has no link to send a request from.');
+    const showsProfile = async () => {
+      if (username) {
+        if (!isJeevansathiShareProfilePage(source.url!, wc.getURL())) return false;
+        const shown = await wc.executeJavaScript(JEEVANSATHI_SHARE_PROFILE_TEXT_JS) as MatchmakerShareProfileSnapshot | null;
+        return shown?.id.toLowerCase() === username.toLowerCase();
+      }
+      const id = matchmakerProfileId(source.reference!);
+      return id ? matchmakerProfileId(wc.getURL()) === id
+        : matchmakerSourceFromProfileUrl(wc.getURL())?.reference === shaadi!.reference;
+    };
+    await this.waitForWebContentsSettle(tab);
+    return sendMatchmakerRequest(username ? 'jeevansathi' : 'shaadi', {
+      onProfile: async () => {
+        if (wc.isDestroyed() || this.activeTabId !== tabId) throw new Error('The profile tab was changed or closed. Nothing was sent.');
+        if (!this.visible || this.attachedTabId !== tabId || wc.isLoading()) return false;
+        return showsProfile();
+      },
+      run: (script) => wc.executeJavaScript(script, true),
+    });
   }
 
   // 2026-12-24: the Matches viewer keeps three cards (previous, current, next)

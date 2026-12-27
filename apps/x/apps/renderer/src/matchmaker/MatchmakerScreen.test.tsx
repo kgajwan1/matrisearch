@@ -8,7 +8,7 @@ vi.mock('@/components/browser-pane/BrowserPane', () => ({
   ),
 }));
 vi.mock('./MatchmakerAgentsPanel', () => ({
-  MatchmakerAgentsPanel: ({ onOpenProfile, onImportShareLink }: { onOpenProfile: (url: string) => void; onImportShareLink: (url: string, replace?: boolean) => Promise<unknown> }) => <><h1>Saved candidate workspace</h1><input aria-label="Draft" /><button onClick={() => onOpenProfile('https://my.shaadi.com/profile?profileid=example')}>Open candidate</button><button onClick={() => void onImportShareLink('https://www.jeevansathi.com/e/a10/50/?username=TEST1234').catch(() => undefined)}>Import share</button><button onClick={() => void onImportShareLink('https://www.jeevansathi.com/e/a10/50/?username=TEST1234', true)}>Re-import share</button><button onClick={() => void onImportShareLink('https://www.shaadi.com/profile?profileid=ABC123456')}>Import Shaadi link</button><button onClick={() => void onImportShareLink('https://www.shaadi.com/profile?profileid=ABC123456', true)}>Re-import Shaadi link</button></>,
+  MatchmakerAgentsPanel: ({ onOpenProfile, onImportShareLink, onSendRequest }: { onSendRequest: (url: string, candidateId: string) => Promise<void>; onOpenProfile: (url: string) => void; onImportShareLink: (url: string, replace?: boolean) => Promise<unknown> }) => <><h1>Saved candidate workspace</h1><input aria-label="Draft" /><button onClick={() => onOpenProfile('https://my.shaadi.com/profile?profileid=example')}>Open candidate</button><button onClick={() => void onImportShareLink('https://www.jeevansathi.com/e/a10/50/?username=TEST1234').catch(() => undefined)}>Import share</button><button onClick={() => void onImportShareLink('https://www.jeevansathi.com/e/a10/50/?username=TEST1234', true)}>Re-import share</button><button onClick={() => void onImportShareLink('https://www.shaadi.com/profile?profileid=ABC123456')}>Import Shaadi link</button><button onClick={() => void onImportShareLink('https://www.shaadi.com/profile?profileid=ABC123456', true)}>Re-import Shaadi link</button><button onClick={() => void onSendRequest('https://www.shaadi.com/profile?profileid=ABC123456', 'c1')}>Send request</button></>,
 }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -136,4 +136,18 @@ it('re-imports a Shaadi profile', async () => {
   fireEvent.click(app.getByRole('button', { name: 'Re-import Shaadi link' }));
   expect(await app.findByText('Profile re-imported. Analyze it again.')).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:importBrowserProfile', { tabId: 'share-tab-1', expectedUrl: 'https://www.shaadi.com/profile?profileid=ABC123456', replace: true });
+});
+
+it.each([
+  ['sent', 'Request sent.', true],
+  ['unconfirmed', /did not confirm it/, false],
+] as const)('closes the tab only when the request is confirmed (%s)', async (status, message, closes) => {
+  const invoke = vi.fn(async (...[channel]: [string, unknown?]) => channel === 'browser:newTab' ? { ok: true, tabId: 'send-tab' }
+    : channel === 'browser:closeTab' ? { ok: true } : { status });
+  vi.stubGlobal('ipc', { invoke });
+  const app = render(<MatchmakerScreen />);
+  fireEvent.click(app.getByRole('button', { name: 'Send request' }));
+  expect(await app.findByText(message)).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('matchmaker:candidates:sendRequest', { tabId: 'send-tab', candidateId: 'c1' });
+  expect(invoke.mock.calls.some(([channel]) => channel === 'browser:closeTab')).toBe(closes);
 });

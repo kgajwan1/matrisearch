@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest';
+import { expect, test, describe, it } from 'vitest';
 import { runInNewContext } from 'node:vm';
-import { JEEVANSATHI_SHARE_PROFILE_CLIP_JS, JEEVANSATHI_SHARE_PROFILE_TEXT_JS, MatchmakerSkipLink, captureJeevansathiShareProfile, isJeevansathiShareProfilePage, matchmakerScreenshotScale, runMatchmakerCrawl, type MatchmakerCrawlDeps } from './matchmaker-browser.js';
+import { JEEVANSATHI_SHARE_PROFILE_CLIP_JS, JEEVANSATHI_SHARE_PROFILE_TEXT_JS, MatchmakerSkipLink, captureJeevansathiShareProfile, isJeevansathiShareProfilePage, matchmakerScreenshotScale, runMatchmakerCrawl, type MatchmakerCrawlDeps, sendMatchmakerRequest } from './matchmaker-browser.js';
 
 const profileSnapshot = () => ({ id: 'TEST1234', text: 'Visible profile text '.repeat(20), x: 400, y: 100, width: 500, height: 2000 });
 
@@ -163,4 +163,46 @@ test('crawl skips a link whose page never rendered and keeps going', async () =>
   const r = await runMatchmakerCrawl(deps({ open: async (u) => { if (u === profile(1)) throw new MatchmakerSkipLink('not ready'); } }), 25);
   expect(r.skipped).toBe(1);
   expect(r.saved.length).toBe(2);
+});
+
+describe('send request', () => {
+  function fakePage(initial: string[], afterClick: string[] = initial) {
+    let labels = initial;
+    const clicks: string[] = [];
+    const run = async (script: string) => {
+      const elements = labels.map((textContent) => ({
+        textContent, children: [],
+        getBoundingClientRect: () => ({ width: 10, height: 10 }),
+        click: () => { clicks.push(textContent); labels = afterClick; },
+      }));
+      return new Function('document', 'getComputedStyle', `return ${script}`)(
+        { querySelectorAll: () => elements }, () => ({ visibility: 'visible' }));
+    };
+    return { clicks, page: { onProfile: async () => true, run } };
+  }
+  const noSleep = async () => {};
+
+  it('clicks Interest once, never Super Interest, and confirms', async () => {
+    const { page, clicks } = fakePage(['Interest', 'Super Interest'], ['Interest Sent']);
+    await expect(sendMatchmakerRequest('jeevansathi', page, noSleep)).resolves.toBe('sent');
+    expect(clicks).toEqual(['Interest']);
+  });
+
+  it('does not click when already sent, unpaid or ambiguous', async () => {
+    for (const [labels, result] of [
+      [['Cancel Interest'], 'already-sent'],
+      [['Upgrade To Connect'], 'upgrade-required'],
+      [['Connect Now', 'Connect Now'], 'not-found'],
+    ] as const) {
+      const { page, clicks } = fakePage([...labels]);
+      await expect(sendMatchmakerRequest(result === 'already-sent' ? 'jeevansathi' : 'shaadi', page, noSleep)).resolves.toBe(result);
+      expect(clicks).toEqual([]);
+    }
+  });
+
+  it('reports an unconfirmed click without clicking again', async () => {
+    const { page, clicks } = fakePage(['Connect Now']);
+    await expect(sendMatchmakerRequest('shaadi', page, noSleep)).resolves.toBe('unconfirmed');
+    expect(clicks).toEqual(['Connect Now']);
+  });
 });
